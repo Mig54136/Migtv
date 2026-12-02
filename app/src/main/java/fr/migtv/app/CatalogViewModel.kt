@@ -46,6 +46,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 store.profiles() to store.lastActive
             }
             profiles = list
+            // Jamais d'identifiant IPTV dans le journal de diagnostic.
+            list.forEach { DebugLog.hide(it.user); DebugLog.hide(it.pass) }
             val last = list.firstOrNull { it.id == lastId }
             if (list.isEmpty()) {
                 startEdit(null)
@@ -101,6 +103,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             server = Xtream.normalizeServer(input.server),
             user = input.user.trim()
         ).let { it.copy(name = it.name.trim().ifEmpty { it.host }) }
+        DebugLog.hide(p.user)
+        DebugLog.hide(p.pass)
         viewModelScope.launch {
             loading = true
             error = null

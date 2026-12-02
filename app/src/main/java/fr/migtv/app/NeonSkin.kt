@@ -33,7 +33,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -153,6 +159,80 @@ private fun glowText(color: Color, size: Int, italic: Boolean = false, weight: F
     shadow = Shadow(color.copy(alpha = 0.9f), Offset.Zero, blurRadius = 18f)
 )
 
+/** Bloc d'ombre portée nette, décalé en bas à droite (effet « pop » façon série télé du début 90). */
+private fun DrawScope.popShadow(color: Color, radius: Dp, offset: Dp) {
+    val o = offset.toPx()
+    drawRoundRect(color, Offset(o, o), size, CornerRadius(radius.toPx()))
+}
+
+/** Confettis géométriques façon Memphis, discrets, sur le fond (calculés une fois par taille). */
+private class Confetti(val kind: Int, val x: Float, val y: Float, val rot: Float, val color: Color)
+
+private fun Modifier.memphis(): Modifier = drawWithCache {
+    val rnd = java.util.Random(1990)
+    val cell = 110.dp.toPx()
+    val palette = listOf(NeonPink, NeonCyan, NeonYellow, NeonLime)
+    val w = size.width
+    val h = size.height
+    val items = buildList {
+        var y = 0f
+        while (y < h) {
+            var x = 0f
+            while (x < w) {
+                if (rnd.nextFloat() < 0.5f) {
+                    add(Confetti(rnd.nextInt(5), x + rnd.nextFloat() * cell, y + rnd.nextFloat() * cell,
+                        rnd.nextFloat() * 360f, palette[rnd.nextInt(palette.size)]))
+                }
+                x += cell
+            }
+            y += cell
+        }
+    }
+    val u = 9.dp.toPx()
+    val sw = 2.dp.toPx()
+    val squiggle = Path().apply {
+        moveTo(-2 * u, 0f); lineTo(-u, -0.6f * u); lineTo(0f, 0f); lineTo(u, -0.6f * u); lineTo(2 * u, 0f)
+    }
+    val triangle = Path().apply { moveTo(-u, 0.7f * u); lineTo(0f, -0.9f * u); lineTo(u, 0.7f * u); close() }
+    val line = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    onDrawBehind {
+        drawRect(NeonBg)
+        items.forEach { c ->
+            val col = c.color.copy(alpha = 0.2f)
+            withTransform({ translate(c.x, c.y); rotate(c.rot, Offset.Zero) }) {
+                when (c.kind) {
+                    0 -> drawPath(squiggle, col, style = line)
+                    1 -> drawPath(triangle, col, style = line)
+                    2 -> drawCircle(col, 0.8f * u, Offset.Zero, style = line)
+                    3 -> {
+                        drawLine(col, Offset(-u, 0f), Offset(u, 0f), sw, StrokeCap.Round)
+                        drawLine(col, Offset(0f, -u), Offset(0f, u), sw, StrokeCap.Round)
+                    }
+                    else -> for (i in 0..2) for (j in 0..2) drawCircle(col, 1.6.dp.toPx(), Offset(i * 0.8f * u, j * 0.8f * u))
+                }
+            }
+        }
+    }
+}
+
+/** Titre « pop » : penché, ombre portée nette d'une autre couleur, halo néon. */
+@Composable
+private fun PopTitle(text: String, color: Color, shadow: Color, size: Int, tilt: Float, modifier: Modifier = Modifier) {
+    Box(modifier.rotate(tilt)) {
+        Text(
+            text,
+            style = TextStyle(color = shadow, fontSize = size.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.offset(x = 3.dp, y = 3.dp)
+        )
+        Text(
+            text,
+            style = glowText(color, size, italic = true, weight = FontWeight.Black),
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Composants
 // ---------------------------------------------------------------------------------------------
@@ -166,11 +246,13 @@ internal fun NeonWindow(
     onTheme: (() -> Unit)?,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(modifier.background(NeonBg).padding(horizontal = 14.dp, vertical = 10.dp)) {
+    Column(modifier.memphis().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Mig", style = glowText(NeonPink, 28, italic = true, weight = FontWeight.Black))
-            Text("TV", style = glowText(NeonCyan, 28, italic = true, weight = FontWeight.Black))
-            Spacer(Modifier.width(10.dp))
+            Row(Modifier.rotate(-6f)) {
+                PopTitle("Mig", NeonPink, NeonYellow, 30, tilt = 0f)
+                PopTitle("TV", NeonCyan, NeonPink, 30, tilt = 0f)
+            }
+            Spacer(Modifier.width(12.dp))
             // Petite touche géométrique début 90 : zigzag jaune et triangle cyan.
             Canvas(Modifier.size(width = 44.dp, height = 16.dp)) {
                 val step = 6.dp.toPx()
@@ -203,8 +285,8 @@ internal fun NeonWindow(
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text(title, style = glowText(NeonYellow, 17, italic = true), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(10.dp))
+        PopTitle(title, NeonYellow, NeonPink, 18, tilt = -2f, modifier = Modifier.padding(start = 4.dp))
+        Spacer(Modifier.height(12.dp))
         Column(if (fill) Modifier.weight(1f) else Modifier, content = content)
     }
 }
@@ -214,10 +296,13 @@ internal fun NeonDialog(title: String, onDismiss: () -> Unit, content: @Composab
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().padding(10.dp)
-                .drawBehind { tube(NeonPink, 16.dp, glow = 1f, fill = NeonPanel, halo = 10.dp) }
+                .drawBehind {
+                    popShadow(NeonCyan.copy(alpha = 0.55f), 16.dp, 7.dp)
+                    tube(NeonPink, 16.dp, glow = 1f, fill = NeonPanel, halo = 10.dp)
+                }
                 .padding(20.dp)
         ) {
-            Text(title, style = glowText(NeonPink, 19, italic = true))
+            PopTitle(title, NeonPink, NeonCyan, 20, tilt = -2f)
             Spacer(Modifier.height(16.dp))
             content()
         }
@@ -233,7 +318,10 @@ internal fun NeonButton(text: String, onClick: () -> Unit, modifier: Modifier, e
         modifier
             .padding(3.dp) // place pour le halo
             .defaultMinSize(minHeight = if (compact) 32.dp else 44.dp)
+            // Appuyé, le bouton « s'enfonce » dans son ombre portée rose.
+            .offset(x = if (pressed) 3.dp else 0.dp, y = if (pressed) 3.dp else 0.dp)
             .drawBehind {
+                if (enabled && !pressed) popShadow(NeonPink.copy(alpha = 0.75f), 12.dp, if (compact) 2.5.dp else 3.5.dp)
                 tube(
                     color, 12.dp,
                     glow = when {
@@ -242,7 +330,8 @@ internal fun NeonButton(text: String, onClick: () -> Unit, modifier: Modifier, e
                         compact -> 0.6f
                         else -> 1f
                     },
-                    fill = if (pressed) NeonCyan.copy(alpha = 0.22f) else Color.Transparent,
+                    // Fond opaque : l'ombre portée ne doit pas transparaître sous le bouton.
+                    fill = if (pressed) lerp(NeonPanel, NeonCyan, 0.25f) else NeonPanel,
                     halo = if (compact) 5.dp else 7.dp
                 )
             }
@@ -267,10 +356,11 @@ internal fun NeonChip(text: String, selected: Boolean, onClick: () -> Unit, modi
         modifier
             .padding(vertical = 6.dp, horizontal = 2.dp) // place pour le halo dans la rangée
             .drawBehind {
+                if (selected) popShadow(NeonCyan.copy(alpha = 0.7f), 16.dp, 2.5.dp)
                 tube(
                     if (selected) NeonPink else NeonLine, 16.dp,
                     glow = if (selected) 1f else 0f,
-                    fill = if (selected) NeonPink.copy(alpha = 0.16f) else Color.Transparent,
+                    fill = if (selected) lerp(NeonPanel, NeonPink, 0.2f) else NeonBg,
                     halo = 5.dp
                 )
             }
@@ -366,11 +456,11 @@ internal fun NeonTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Un
                     .padding(top = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    label,
-                    style = if (on) glowText(NeonPink, 15, italic = true) else TextStyle(color = NeonSoft, fontSize = 15.sp),
-                    maxLines = 1
-                )
+                if (on) {
+                    PopTitle(label, NeonPink, NeonYellow.copy(alpha = 0.8f), 15, tilt = -4f)
+                } else {
+                    Text(label, style = TextStyle(color = NeonSoft, fontSize = 15.sp), maxLines = 1)
+                }
                 Spacer(Modifier.height(4.dp))
                 Box(
                     Modifier.fillMaxWidth().height(12.dp).drawBehind {

@@ -31,11 +31,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         player.addListener(object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
                 error = "Lecture impossible (${e.errorCodeName})"
+                DebugLog.log("lecteur", "erreur ${e.errorCodeName} : ${e.message} / ${e.cause}")
             }
         })
     }
 
     fun play(e: Entry) {
+        DebugLog.hide(e.url)
+        DebugLog.log("lecteur", "lecture ${e.kind} « ${e.name} »")
         entry = e
         error = null
         player.setMediaItem(MediaItem.fromUri(e.url))

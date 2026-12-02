@@ -44,7 +44,7 @@ object AudioRelay {
         runCatching {
             FFprobeKit.getMediaInformation(url, 15_000).mediaInformation?.duration
                 ?.toDoubleOrNull()?.let { (it * 1000).toLong() }
-        }.getOrNull() ?: 0L
+        }.getOrNull().let { d -> DebugLog.log("relais", "durée du film : ${(d ?: 0) / 1000}s"); d ?: 0L }
     }
 
     /**
@@ -60,7 +60,7 @@ object AudioRelay {
             val dir = File(app.cacheDir, "relay").apply { deleteRecursively(); mkdirs() }
             ContextCompat.startForegroundService(app, Intent(app, RelayService::class.java))
 
-            val srv = RelayServer(dir)
+            val srv = RelayServer(dir, fromStart = !live)
             srv.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
             synchronized(this@AudioRelay) { server = srv }
 
@@ -70,13 +70,18 @@ object AudioRelay {
                 "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_at_eof", "1",
                 "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5",
                 "-fflags", "+genpts+discardcorrupt",
+                // Analyse du flux écourtée (5 s par défaut) : premier segment plus tôt.
+                "-analyzeduration", "2000000", "-probesize", "2000000",
                 "-i", url
             ) else arrayOf(
                 "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
                 // Démarrage à la position demandée (recherche dans le fichier distant).
                 "-ss", "%.3f".format(java.util.Locale.ROOT, startMs / 1000.0),
-                // Deux fois plus vite que la lecture : démarrage rapide, avance confortable.
-                "-readrate", "2",
+                // La vidéo copiée ne peut repartir que d'une image clé : sans cette option, le son
+                // (réencodé) repartirait de la position exacte et serait décalé de l'image.
+                "-noaccurate_seek",
+                // Trois fois plus vite que la lecture : démarrage rapide et réserve confortable.
+                "-readrate", "3",
                 "-i", url
             )
             val output = if (live) arrayOf(
@@ -103,12 +108,19 @@ object AudioRelay {
                     File(dir, "live.m3u8").absolutePath
                 )
 
+            DebugLog.log("relais", "ffmpeg " + args.joinToString(" "))
+            val t0 = System.currentTimeMillis()
             val current = Run()
             synchronized(this@AudioRelay) { run = current }
             current.session = FFmpegKit.executeWithArgumentsAsync(
                 args,
                 { current.ended = true },
-                { log -> log.message?.trim()?.takeIf { it.isNotEmpty() }?.let { current.lastLog = it } },
+                { log ->
+                    log.message?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                        current.lastLog = it
+                        DebugLog.log("ffmpeg", it)
+                    }
+                },
                 null
             )
             // Arrêt demandé pendant le lancement : on n'abandonne pas un FFmpeg orphelin.
@@ -119,6 +131,7 @@ object AudioRelay {
             var waited = 0
             while (waited < 40_000) {
                 if (playlist.exists() && playlist.readText().split("#EXTINF").size - 1 >= 3) {
+                    DebugLog.log("relais", "prêt en ${System.currentTimeMillis() - t0} ms")
                     return@withContext "http://$ip:${srv.listeningPort}/live.m3u8"
                 }
                 if (current.ended) {
@@ -163,17 +176,31 @@ object AudioRelay {
     }
 }
 
-private class RelayServer(private val dir: File) : NanoHTTPD(0) {
+/**
+ * Sert le dossier HLS. [fromStart] : film converti ; on demande au Chromecast de démarrer au début
+ * de la liste (et non au « direct », quelques segments plus loin), pour que la position affichée
+ * par l'application corresponde à ce qui est lu.
+ */
+private class RelayServer(private val dir: File, private val fromStart: Boolean) : NanoHTTPD(0) {
     override fun serve(session: IHTTPSession): Response {
         val name = session.uri.trimStart('/')
         val file = File(dir, name)
         val inside = runCatching { file.canonicalPath.startsWith(dir.canonicalPath + File.separator) }
             .getOrDefault(false)
-        val response = if (!inside || !file.isFile || name.endsWith(".tmp")) {
-            newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
-        } else {
-            val mime = if (name.endsWith(".m3u8")) "application/x-mpegURL" else "video/mp2t"
-            newFixedLengthResponse(Response.Status.OK, mime, FileInputStream(file), file.length())
+        if (!name.endsWith(".m3u8")) DebugLog.log("http", "${session.method} /$name") // segments seulement
+        val response = when {
+            !inside || !file.isFile || name.endsWith(".tmp") -> {
+                DebugLog.log("http", "404 /$name")
+                newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
+            }
+            name.endsWith(".m3u8") -> {
+                var text = file.readText()
+                if (fromStart && !text.contains("#EXT-X-START")) {
+                    text = text.replaceFirst("#EXTM3U", "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES")
+                }
+                newFixedLengthResponse(Response.Status.OK, "application/x-mpegURL", text)
+            }
+            else -> newFixedLengthResponse(Response.Status.OK, "video/mp2t", FileInputStream(file), file.length())
         }
         // Le récepteur Chromecast exige les en-têtes CORS.
         response.addHeader("Access-Control-Allow-Origin", "*")

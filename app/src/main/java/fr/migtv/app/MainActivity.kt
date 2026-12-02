@@ -35,6 +35,7 @@ import androidx.media3.ui.PlayerView
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DebugLog.init(applicationContext)
         setContent { MigApp() }
     }
 }

@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -82,6 +83,8 @@ fun ProfilesScreen(vm: CatalogViewModel) {
         }
         Spacer(Modifier.height(10.dp))
         MigButton("Ajouter un profil", onClick = { vm.startEdit(null) }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(6.dp))
+        ShareLogButton()
     }
 
     toDelete?.let { p ->
@@ -260,6 +263,18 @@ fun CastPicker(cast: CastViewModel) {
     }
 }
 
+/** Partage du journal de diagnostic (identifiants IPTV masqués). */
+@Composable
+fun ShareLogButton() {
+    val context = LocalContext.current
+    MigButton(
+        "Partager le journal de diagnostic",
+        onClick = { DebugLog.share(context) },
+        compact = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
 /** 3725000 -> « 1:02:05 », 65000 -> « 1:05 ». */
 private fun clock(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
@@ -331,5 +346,7 @@ fun CastPanel(cast: CastViewModel) {
         CastControls(cast)
         Spacer(Modifier.height(16.dp))
         MigButton("Arrêter la diffusion", onClick = cast::stopCasting, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(10.dp))
+        ShareLogButton()
     }
 }

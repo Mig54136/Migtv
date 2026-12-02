@@ -31,6 +31,23 @@ import java.util.concurrent.Executors
 
 private const val MAX_RESTARTS = 5
 
+private fun playerStateName(s: Int) = when (s) {
+    MediaStatus.PLAYER_STATE_IDLE -> "arrêt"
+    MediaStatus.PLAYER_STATE_PLAYING -> "lecture"
+    MediaStatus.PLAYER_STATE_PAUSED -> "pause"
+    MediaStatus.PLAYER_STATE_BUFFERING -> "chargement"
+    MediaStatus.PLAYER_STATE_LOADING -> "ouverture"
+    else -> "inconnu($s)"
+}
+
+private fun idleReasonName(r: Int) = when (r) {
+    MediaStatus.IDLE_REASON_FINISHED -> "fin"
+    MediaStatus.IDLE_REASON_CANCELED -> "annulé"
+    MediaStatus.IDLE_REASON_INTERRUPTED -> "interrompu"
+    MediaStatus.IDLE_REASON_ERROR -> "ERREUR"
+    else -> "aucune"
+}
+
 /** Comment se déplacer dans le flux en cours de diffusion. */
 enum class SeekMode {
     /** Pas de déplacement possible (direct sans fenêtre de retour). */
@@ -100,6 +117,9 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
     private var vodDurationMs = 0L
     private var vodProbed = false
     private var lastTick = 0L
+    /** Saut demandé pour un film converti, pas encore appliqué (on regroupe les appuis rapprochés). */
+    private var seekPending = false
+    private var seekJob: Job? = null
     /** Position à reprendre lors d'un rechargement en flux direct (film). */
     private var directStartMs = 0L
 
@@ -107,9 +127,22 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Unique callback d'état du Chromecast (enregistré une seule fois par client). */
     private var mediaClient: RemoteMediaClient? = null
+    private var lastLogged = ""
     private val mediaCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() {
-            val st = mediaClient?.mediaStatus ?: return
+            val c = mediaClient ?: return
+            val st = c.mediaStatus ?: return
+            // Journal : uniquement les changements d'état (pas chaque seconde).
+            val state = "état=${playerStateName(st.playerState)}" +
+                (if (st.playerState == MediaStatus.PLAYER_STATE_IDLE) " raison=${idleReasonName(st.idleReason)}" else "")
+            if (state != lastLogged) {
+                lastLogged = state
+                DebugLog.log(
+                    "cast", "$state pos=${c.approximateStreamPosition / 1000}s durée=${c.streamDuration / 1000}s " +
+                        "direct=${c.isLiveStream} fenêtre=${c.approximateLiveSeekableRangeStart / 1000}" +
+                        "..${c.approximateLiveSeekableRangeEnd / 1000}s"
+                )
+            }
             if (st.playerState == MediaStatus.PLAYER_STATE_IDLE &&
                 st.idleReason == MediaStatus.IDLE_REASON_ERROR
             ) {
@@ -129,6 +162,7 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
         override fun onSessionStarted(s: CastSession, id: String) = onConnected(s)
         override fun onSessionStartFailed(s: CastSession, error: Int) {
             status = "Connexion au Chromecast impossible"
+            DebugLog.log("cast", "connexion impossible (code $error)")
         }
         override fun onSessionEnding(s: CastSession) {}
         override fun onSessionEnded(s: CastSession, error: Int) = onDisconnected()
@@ -186,14 +220,18 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         casting = true
         deviceName = session.castDevice?.friendlyName ?: "Chromecast"
+        DebugLog.log("cast", "connecté à $deviceName (${session.castDevice?.modelName})")
         loadTarget()
     }
 
     private fun onDisconnected() {
+        if (casting) DebugLog.log("cast", "déconnecté")
         loadJob?.cancel()
         mediaClient?.unregisterCallback(mediaCallback)
         mediaClient?.removeProgressListener(progressListener)
         mediaClient = null
+        seekJob?.cancel()
+        seekPending = false
         seekMode = SeekMode.NONE
         casting = false
         status = null
@@ -207,6 +245,7 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
             vodOffsetMs = positionMs; vodPlayedMs = 0; directStartMs = positionMs
         }
         converting = on
+        DebugLog.log("cast", "conversion audio ${if (on) "activée" else "désactivée"}")
         target?.let { prefs.edit().putBoolean(key(it), on).apply() }
         if (casting) loadTarget()
     }
@@ -221,6 +260,7 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun loadTarget() {
         val entry = target ?: return
         val client = castContext?.sessionManager?.currentCastSession?.remoteMediaClient ?: return
+        DebugLog.hide(entry.url)
         if (mediaClient !== client) {
             mediaClient?.unregisterCallback(mediaCallback)
             mediaClient?.removeProgressListener(progressListener)
@@ -229,11 +269,20 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
             mediaClient = client
         }
         onCastStart?.invoke()
-        loadJob?.cancel()
+        // Le chargement précédent doit être entièrement arrêté (relais compris) avant de lancer
+        // le suivant : sinon son annulation tardive peut couper le nouveau relais.
+        val previous = loadJob
+        previous?.cancel()
         loadJob = viewModelScope.launch {
+            previous?.join()
             val live = entry.kind == Kind.LIVE
             var failures = 0
             while (isActive) {
+                DebugLog.log(
+                    "cast", "chargement ${entry.kind} conversion=$converting essai=$failures" +
+                        (if (converting && !live) " départ=${vodOffsetMs / 1000}s" else "")
+                )
+                val t0 = System.currentTimeMillis()
                 status = when {
                     !converting -> "Envoi au Chromecast…"
                     failures == 0 -> "Conversion audio en préparation…"
@@ -257,6 +306,9 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
                         startMs = if (!converting && !live) directStartMs else 0
                     )
                     lastTick = 0
+                    DebugLog.log("cast", "envoyé en ${System.currentTimeMillis() - t0} ms : $url")
+                    vodPlayedMs = 0
+                    seekPending = false
                     sent = if (converting) "relais local AAC (${url.substringAfter("//").substringBefore("/")})"
                     else "flux direct (${url.substringAfter("//").substringBefore("/").substringBefore(":")})"
                     status = null
@@ -267,6 +319,7 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
                     while (isActive && !AudioRelay.crashed) delay(2_000)
                     if (System.currentTimeMillis() - startedAt > 120_000) failures = 0 // a tenu un moment
                     failures++
+                    DebugLog.log("relais", "FFmpeg arrêté après ${(System.currentTimeMillis() - startedAt) / 1000}s : ${AudioRelay.lastLog}")
                     if (failures > MAX_RESTARTS) {
                         val why = AudioRelay.lastLog.replace(entry.url, "<flux>").ifEmpty { "fin du flux" }
                         AudioRelay.stop()
@@ -274,6 +327,7 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
                         return@launch
                     }
                 } catch (e: IOException) {
+                    DebugLog.log("cast", "échec : ${e.message}")
                     failures++
                     if (!converting || failures > MAX_RESTARTS) {
                         status = (e.message ?: "Erreur").replace(entry.url, "<flux>")
@@ -292,6 +346,7 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
         paused = c.isPaused
         val now = System.currentTimeMillis()
         when {
+            seekPending -> Unit // la position cible est déjà affichée
             converting && entry.kind != Kind.LIVE -> {
                 // La position du Chromecast dans un HLS en cours d'écriture n'est pas fiable :
                 // on compte nous-mêmes le temps lu depuis le (re)démarrage du relais.
@@ -329,6 +384,7 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Avance (delta > 0) ou recule dans le flux. */
     fun seekBy(deltaMs: Long) {
         val c = mediaClient ?: return
+        DebugLog.log("cast", "saut ${deltaMs / 1000}s mode=$seekMode pos=${c.approximateStreamPosition / 1000}s affiché=${positionMs / 1000}s")
         when (seekMode) {
             SeekMode.NONE -> Unit
             SeekMode.NATIVE -> {
@@ -336,8 +392,11 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
                 c.seek(MediaSeekOptions.Builder().setPosition(to).build())
             }
             SeekMode.LIVE_WINDOW -> {
-                val to = (c.approximateStreamPosition + deltaMs)
-                    .coerceIn(c.approximateLiveSeekableRangeStart, c.approximateLiveSeekableRangeEnd)
+                // Marges : le début de la fenêtre est supprimé au fil de l'eau, et le bord du
+                // direct n'a pas encore de réserve ; s'y placer pile fait échouer ou caler la lecture.
+                val start = c.approximateLiveSeekableRangeStart + 30_000
+                val end = (c.approximateLiveSeekableRangeEnd - 8_000).coerceAtLeast(start)
+                val to = (c.approximateStreamPosition + deltaMs).coerceIn(start, end)
                 c.seek(MediaSeekOptions.Builder().setPosition(to).build())
             }
             SeekMode.RELAY_RESTART -> {
@@ -346,7 +405,13 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
                 vodOffsetMs = to
                 vodPlayedMs = 0
                 positionMs = to
-                loadTarget()
+                // Plusieurs appuis rapprochés (+5 min, +5 min…) ne relancent le relais qu'une fois.
+                seekPending = true
+                seekJob?.cancel()
+                seekJob = viewModelScope.launch {
+                    delay(800)
+                    loadTarget()
+                }
             }
         }
     }
@@ -379,6 +444,7 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
                 .build()
         )
             .setResultCallback { r ->
+                DebugLog.log("cast", "chargement Chromecast : code ${r.status.statusCode}")
                 if (!r.status.isSuccess) status = "Le Chromecast a refusé le flux (code ${r.status.statusCode})"
             }
     }
