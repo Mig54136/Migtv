@@ -3,14 +3,42 @@ package fr.migtv.app
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
 
-// Palette « années 90 » sobre : gris de fenêtre, biseaux, barre de titre bleu marine.
+/** Habillages proposés par le sélecteur de thème. */
+enum class Skin(val label: String) {
+    NEON("Néon fin 90"),
+    WIN95("Windows 95"),
+    ORIGINAL("Origine (sombre)");
+
+    companion object {
+        fun from(name: String?): Skin = entries.firstOrNull { it.name == name } ?: NEON
+    }
+}
+
+/** Couleurs communes utilisées par les écrans, quel que soit l'habillage. */
+@Immutable
+data class Palette(
+    val background: Color,
+    val surface: Color,
+    val text: Color,
+    val soft: Color,
+    val accent: Color,
+    val error: Color,
+    val dark: Boolean
+)
+
+// Windows 95 : gris de fenêtre, biseaux, barre de titre bleu marine.
 internal val Face = Color(0xFFC0C0C0)
 internal val Hilite = Color(0xFFFFFFFF)
 internal val Light = Color(0xFFDFDFDF)
@@ -21,18 +49,59 @@ internal val Ink = Color(0xFF000000)
 internal val InkSoft = Color(0xFF404040)
 internal val ErrorRed = Color(0xFF800000)
 
-/** Thème de l'application : texte noir sans empattement sur fond gris, aucun arrondi. */
+// Origine : bleu nuit, sarcelle, crème.
+internal val Navy = Color(0xFF171B26)
+internal val Panel = Color(0xFF252B38)
+internal val Teal = Color(0xFF8BBDB6)
+internal val Cream = Color(0xFFF1F0E9)
+
+// Néon fin 90 : fond presque noir, filets fluo utilisés avec parcimonie.
+internal val NeonBg = Color(0xFF07060D)
+internal val NeonPanel = Color(0xFF110F1C)
+internal val NeonLine = Color(0xFF2A2640)
+internal val NeonText = Color(0xFFE9E6F5)
+internal val NeonSoft = Color(0xFF8E89AD)
+internal val NeonCyan = Color(0xFF00E5FF)
+internal val NeonPink = Color(0xFFFF3EC8)
+internal val NeonLime = Color(0xFFB8FF3C)
+internal val NeonRed = Color(0xFFFF5C7A)
+
+fun Skin.palette(): Palette = when (this) {
+    Skin.WIN95 -> Palette(Face, Face, Ink, InkSoft, TitleBlue, ErrorRed, dark = false)
+    Skin.ORIGINAL -> Palette(Navy, Panel, Cream, Color(0xFFBDBDBD), Teal, Color(0xFFE57373), dark = true)
+    Skin.NEON -> Palette(NeonBg, NeonPanel, NeonText, NeonSoft, NeonLime, NeonRed, dark = true)
+}
+
+val LocalSkin = staticCompositionLocalOf { Skin.NEON }
+val LocalPalette = staticCompositionLocalOf { Skin.NEON.palette() }
+
+/** Accès au thème courant : `Mig.skin`, `Mig.colors`. */
+object Mig {
+    val skin: Skin @Composable @ReadOnlyComposable get() = LocalSkin.current
+    val colors: Palette @Composable @ReadOnlyComposable get() = LocalPalette.current
+}
+
 @Composable
-fun MigTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = TitleBlue, onPrimary = Hilite,
-            background = Face, onBackground = Ink,
-            surface = Face, onSurface = Ink
+fun MigTheme(skin: Skin, content: @Composable () -> Unit) {
+    val p = skin.palette()
+    val scheme = if (p.dark) {
+        darkColorScheme(
+            primary = p.accent, onPrimary = p.background,
+            background = p.background, onBackground = p.text,
+            surface = p.surface, onSurface = p.text
         )
-    ) {
-        Surface(color = Face, contentColor = Ink) {
-            ProvideTextStyle(TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp), content)
+    } else {
+        lightColorScheme(
+            primary = p.accent, onPrimary = Hilite,
+            background = p.background, onBackground = p.text,
+            surface = p.surface, onSurface = p.text
+        )
+    }
+    CompositionLocalProvider(LocalSkin provides skin, LocalPalette provides p) {
+        MaterialTheme(colorScheme = scheme) {
+            Surface(color = p.background, contentColor = p.text) {
+                ProvideTextStyle(TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp), content)
+            }
         }
     }
 }

@@ -1,10 +1,17 @@
 package fr.migtv.app
 
+import android.Manifest
+import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -16,8 +23,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -47,11 +52,17 @@ private fun MigApp(vm: PlayerViewModel = viewModel(), cat: CatalogViewModel = vi
             .getOrNull().orEmpty()
     }
 
-    // Fond gris clair : icônes sombres dans les barres système.
+    // Thème choisi, mémorisé sur le téléphone.
+    val uiPrefs = remember { activity.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    var skin by remember { mutableStateOf(Skin.from(uiPrefs.getString("skin", null))) }
+    var choosingSkin by remember { mutableStateOf(false) }
+
+    // Fond clair : icônes sombres dans les barres système (et inversement).
     SideEffect {
         val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-        controller.isAppearanceLightStatusBars = true
-        controller.isAppearanceLightNavigationBars = true
+        val light = !skin.palette().dark
+        controller.isAppearanceLightStatusBars = light
+        controller.isAppearanceLightNavigationBars = light
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onAppStopped() }
@@ -76,11 +87,39 @@ private fun MigApp(vm: PlayerViewModel = viewModel(), cat: CatalogViewModel = vi
     }
     BackHandler(enabled = vm.playing) { leavePlayer() }
 
-    // Pendant un cast, le lecteur local est mis en pause.
-    LaunchedEffect(cast.casting) { if (cast.casting) vm.player.pause() }
+    // Pendant un cast, le lecteur local lâche le flux ; il le reprend à la fin de la diffusion.
+    DisposableEffect(cast, vm) {
+        cast.onCastStart = vm::releaseStream
+        onDispose { cast.onCastStart = null }
+    }
+    var wasCasting by remember { mutableStateOf(false) }
+    LaunchedEffect(cast.casting) {
+        if (wasCasting && !cast.casting && vm.playing) vm.retry()
+        wasCasting = cast.casting
+    }
 
-    MigTheme {
+    // Android 13+ : la notification du relais (conversion audio) exige une autorisation.
+    val notifPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {}
+    LaunchedEffect(cast.converting) {
+        if (cast.converting && Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    MigTheme(skin) {
         CastPicker(cast)
+        if (choosingSkin) {
+            ThemePicker(
+                current = skin,
+                onPick = { skin = it; uiPrefs.edit().putString("skin", it.name).apply() },
+                onDismiss = { choosingSkin = false }
+            )
+        }
         if (fullscreen) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 VideoPlayer(vm, Modifier.fillMaxSize())
@@ -94,28 +133,25 @@ private fun MigApp(vm: PlayerViewModel = viewModel(), cat: CatalogViewModel = vi
                 cat.active == null -> "Mes profils"
                 else -> cat.active?.name.orEmpty()
             }
-            WinWindow(
+            MigWindow(
                 title = title,
-                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(6.dp),
+                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    .padding(if (skin == Skin.WIN95) 6.dp else 0.dp),
                 fill = true,
-                trailing = {
-                    Text(
-                        "v$version", color = Hilite,
-                        fontFamily = FontFamily.Monospace, fontSize = 12.sp
-                    )
-                }
+                version = "v$version",
+                onTheme = { choosingSkin = true }
             ) {
                 if (vm.playing) {
                     Column(Modifier.fillMaxSize()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            WinButton("< Retour", onClick = ::leavePlayer, compact = true)
+                            MigButton("< Retour", onClick = ::leavePlayer, compact = true)
                             Spacer(Modifier.weight(1f))
                             val current = vm.entry
                             if (cast.available && current != null && !cast.casting) {
-                                WinButton("Caster", onClick = { cast.openPicker(current) }, compact = true)
+                                MigButton("Caster", onClick = { cast.openPicker(current) }, compact = true)
                                 Spacer(Modifier.width(6.dp))
                             }
-                            WinButton("Plein écran", onClick = {
+                            MigButton("Plein écran", onClick = {
                                 activity.requestedOrientation =
                                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                             }, compact = true)
@@ -130,7 +166,7 @@ private fun MigApp(vm: PlayerViewModel = viewModel(), cat: CatalogViewModel = vi
                             }
                             cast.status?.let {
                                 Spacer(Modifier.height(8.dp))
-                                Text(it, color = InkSoft)
+                                Text(it, color = Mig.colors.soft)
                             }
                         }
                     }
@@ -165,6 +201,6 @@ private fun PlayerError(vm: PlayerViewModel, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(message, color = Color.White)
         Spacer(Modifier.height(8.dp))
-        WinButton("Réessayer", onClick = vm::retry)
+        MigButton("Réessayer", onClick = vm::retry)
     }
 }

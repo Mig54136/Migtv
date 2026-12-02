@@ -48,6 +48,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         entry?.let(::play)
     }
 
+    /**
+     * Pendant un cast : coupe la connexion au flux (une simple pause la garde ouverte, et le
+     * serveur IPTV, limité à une connexion, finit par couper celle du Chromecast).
+     */
+    fun releaseStream() {
+        if (playing) player.stop()
+    }
+
     fun stop() {
         player.stop()
         player.clearMediaItems()

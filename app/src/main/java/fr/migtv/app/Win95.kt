@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,7 +55,7 @@ private fun DrawScope.frame(topLeft: Color, bottomRight: Color, inset: Float, th
 }
 
 /** Bordure en relief (bouton, fenêtre) ou en creux (champ, liste), à la Windows 95. */
-fun Modifier.bevel(raised: Boolean = true, fill: Color = Face): Modifier = drawBehind {
+internal fun Modifier.bevel(raised: Boolean = true, fill: Color = Face): Modifier = drawBehind {
     drawRect(fill)
     val t = 1.dp.toPx()
     if (raised) {
@@ -70,12 +69,12 @@ fun Modifier.bevel(raised: Boolean = true, fill: Color = Face): Modifier = drawB
 
 /** Liseré de séparation d'une liste. */
 @Composable
-fun WinSeparator() {
+internal fun Win95Separator() {
     Box(Modifier.fillMaxWidth().height(1.dp).background(Shadow))
 }
 
 @Composable
-fun WinButton(
+internal fun Win95Button(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -107,11 +106,12 @@ fun WinButton(
 
 /** Fenêtre avec barre de titre bleue ; [fill] fait occuper tout l'espace restant au contenu. */
 @Composable
-fun WinWindow(
+internal fun Win95Window(
     title: String,
     modifier: Modifier = Modifier,
     fill: Boolean = false,
-    trailing: (@Composable RowScope.() -> Unit)? = null,
+    version: String? = null,
+    onTheme: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(modifier.bevel().padding(3.dp)) {
@@ -129,21 +129,25 @@ fun WinWindow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            trailing?.invoke(this)
+            onTheme?.let {
+                Win95Button("Thème", onClick = it, compact = true)
+                Spacer(Modifier.width(8.dp))
+            }
+            version?.let { Text(it, color = Hilite, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
         }
         Column((if (fill) Modifier.weight(1f) else Modifier).padding(8.dp), content = content)
     }
 }
 
 @Composable
-fun WinDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun Win95Dialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
-        WinWindow(title, Modifier.fillMaxWidth(), content = content)
+        Win95Window(title, Modifier.fillMaxWidth(), content = content)
     }
 }
 
 @Composable
-fun WinField(
+internal fun Win95Field(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
@@ -175,7 +179,7 @@ fun WinField(
 }
 
 @Composable
-fun WinCheck(checked: Boolean, label: String, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+internal fun Win95Check(checked: Boolean, label: String, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val source = remember { MutableInteractionSource() }
     Row(
         modifier.clickable(interactionSource = source, indication = null) { onChange(!checked) },
@@ -190,7 +194,7 @@ fun WinCheck(checked: Boolean, label: String, onChange: (Boolean) -> Unit, modif
 }
 
 @Composable
-fun WinTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun Win95Tabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val source = remember { MutableInteractionSource() }
     Row(Modifier.fillMaxWidth()) {
         labels.forEachIndexed { i, label ->
@@ -210,7 +214,7 @@ fun WinTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 
 /** Barre de progression indéterminée : un bloc bleu qui traverse un creux blanc. */
 @Composable
-fun WinProgress(modifier: Modifier = Modifier) {
+internal fun Win95Progress(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "progress")
     val p by transition.animateFloat(
         initialValue = 0f,

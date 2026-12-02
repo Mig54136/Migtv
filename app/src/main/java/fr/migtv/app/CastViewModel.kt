@@ -10,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import com.google.android.gms.cast.CastMediaControlIntent
+import com.google.android.gms.cast.HlsSegmentFormat
+import com.google.android.gms.cast.HlsVideoSegmentFormat
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
@@ -19,9 +21,13 @@ import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.concurrent.Executors
+
+private const val MAX_RESTARTS = 5
 
 class CastViewModel(private val app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("cast", Context.MODE_PRIVATE)
@@ -55,6 +61,25 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private var target: Entry? = null
     private var loadJob: Job? = null
+
+    /**
+     * Appelé juste avant d'envoyer le flux au Chromecast : le lecteur local doit lâcher sa connexion,
+     * car beaucoup de serveurs IPTV n'autorisent qu'une connexion par compte et coupent l'autre.
+     */
+    var onCastStart: (() -> Unit)? = null
+
+    /** Unique callback d'état du Chromecast (enregistré une seule fois par client). */
+    private var mediaClient: RemoteMediaClient? = null
+    private val mediaCallback = object : RemoteMediaClient.Callback() {
+        override fun onStatusUpdated() {
+            val st = mediaClient?.mediaStatus ?: return
+            if (st.playerState == MediaStatus.PLAYER_STATE_IDLE &&
+                st.idleReason == MediaStatus.IDLE_REASON_ERROR
+            ) {
+                status = "Le Chromecast n'arrive pas à lire ce flux"
+            }
+        }
+    }
 
     private val routeCallback = object : MediaRouter.Callback() {
         override fun onRouteAdded(router: MediaRouter, route: MediaRouter.RouteInfo) = refreshRoutes()
@@ -126,6 +151,8 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun onDisconnected() {
         loadJob?.cancel()
+        mediaClient?.unregisterCallback(mediaCallback)
+        mediaClient = null
         casting = false
         status = null
         sent = null
@@ -148,22 +175,54 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun loadTarget() {
         val entry = target ?: return
         val client = castContext?.sessionManager?.currentCastSession?.remoteMediaClient ?: return
+        if (mediaClient !== client) {
+            mediaClient?.unregisterCallback(mediaCallback)
+            client.registerCallback(mediaCallback)
+            mediaClient = client
+        }
+        onCastStart?.invoke()
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            status = if (converting) "Conversion audio en préparation…" else "Envoi au Chromecast…"
-            try {
-                val url = if (converting) {
-                    AudioRelay.start(app, entry.url)
-                } else {
-                    AudioRelay.stop()
-                    entry.url
+            val live = entry.kind == Kind.LIVE
+            var failures = 0
+            while (isActive) {
+                status = when {
+                    !converting -> "Envoi au Chromecast…"
+                    failures == 0 -> "Conversion audio en préparation…"
+                    else -> "Flux interrompu, relance ($failures/$MAX_RESTARTS)…"
                 }
-                send(client, entry, url, live = converting || entry.kind == Kind.LIVE)
-                sent = if (converting) "relais local AAC (${url.substringAfter("//").substringBefore("/")})"
-                else "flux direct (${url.substringAfter("//").substringBefore("/").substringBefore(":")})"
-                status = null
-            } catch (e: IOException) {
-                status = (e.message ?: "Erreur").replace(entry.url, "<flux>")
+                try {
+                    val url = if (converting) {
+                        AudioRelay.start(app, entry.url, live)
+                    } else {
+                        AudioRelay.stop()
+                        entry.url
+                    }
+                    send(client, entry, url, live = converting || live)
+                    sent = if (converting) "relais local AAC (${url.substringAfter("//").substringBefore("/")})"
+                    else "flux direct (${url.substringAfter("//").substringBefore("/").substringBefore(":")})"
+                    status = null
+                    if (!converting) return@launch
+
+                    // Surveillance : si FFmpeg s'arrête (coupure côté serveur), on relance le relais.
+                    val startedAt = System.currentTimeMillis()
+                    while (isActive && !AudioRelay.crashed) delay(2_000)
+                    if (System.currentTimeMillis() - startedAt > 120_000) failures = 0 // a tenu un moment
+                    failures++
+                    if (failures > MAX_RESTARTS) {
+                        val why = AudioRelay.lastLog.replace(entry.url, "<flux>").ifEmpty { "fin du flux" }
+                        AudioRelay.stop()
+                        status = "Flux interrompu : $why"
+                        return@launch
+                    }
+                } catch (e: IOException) {
+                    failures++
+                    if (!converting || failures > MAX_RESTARTS) {
+                        status = (e.message ?: "Erreur").replace(entry.url, "<flux>")
+                        return@launch
+                    }
+                    delay(2_000)
+                }
             }
         }
     }
@@ -182,17 +241,14 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
             .setStreamType(if (live) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(contentType)
             .setMetadata(meta)
-            .build()
-        client.registerCallback(object : RemoteMediaClient.Callback() {
-            override fun onStatusUpdated() {
-                val st = client.mediaStatus ?: return
-                if (st.playerState == MediaStatus.PLAYER_STATE_IDLE &&
-                    st.idleReason == MediaStatus.IDLE_REASON_ERROR
-                ) {
-                    status = "Le Chromecast n'arrive pas à lire ce flux"
+            .apply {
+                // Segments MPEG-TS : on l'indique au récepteur plutôt que de le laisser deviner.
+                if (contentType == "application/x-mpegURL") {
+                    setHlsSegmentFormat(HlsSegmentFormat.TS)
+                    setHlsVideoSegmentFormat(HlsVideoSegmentFormat.MPEG2_TS)
                 }
             }
-        })
+            .build()
         client.load(MediaLoadRequestData.Builder().setMediaInfo(info).setAutoplay(true).build())
             .setResultCallback { r ->
                 if (!r.status.isSuccess) status = "Le Chromecast a refusé le flux (code ${r.status.statusCode})"
@@ -200,6 +256,8 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        mediaClient?.unregisterCallback(mediaCallback)
+        onCastStart = null
         castContext?.sessionManager?.removeSessionManagerListener(sessionListener, CastSession::class.java)
         router.removeCallback(routeCallback)
         AudioRelay.stop()
