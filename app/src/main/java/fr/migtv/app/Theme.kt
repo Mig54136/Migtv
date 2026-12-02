@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.sp
 
 /** Habillages proposés par le sélecteur de thème. */
 enum class Skin(val label: String) {
-    NEON("Néon fin 90"),
+    NEON("Indigo translucide"),
     WIN95("Windows 95"),
     ORIGINAL("Origine (sombre)");
 
@@ -55,21 +55,24 @@ internal val Panel = Color(0xFF252B38)
 internal val Teal = Color(0xFF8BBDB6)
 internal val Cream = Color(0xFFF1F0E9)
 
-// Néon fin 90 : fond presque noir, filets fluo utilisés avec parcimonie.
-internal val NeonBg = Color(0xFF07060D)
-internal val NeonPanel = Color(0xFF110F1C)
-internal val NeonLine = Color(0xFF2A2640)
-internal val NeonText = Color(0xFFE9E6F5)
-internal val NeonSoft = Color(0xFF8E89AD)
-internal val NeonCyan = Color(0xFF00E5FF)
-internal val NeonPink = Color(0xFFFF3EC8)
-internal val NeonLime = Color(0xFFB8FF3C)
-internal val NeonRed = Color(0xFFFF5C7A)
+// Indigo translucide : coque violette, surfaces mates et accent aquatique.
+internal val NeonBg = Color(0xFF202043)
+internal val NeonPanel = Color(0xFF2C2C53)
+internal val NeonInset = Color(0xFF242444)
+internal val NeonDivider = Color(0xFF484970)
+internal val NeonEdge = Color(0xFF8A8AB6)
+internal val NeonText = Color(0xFFF9F7FF)
+internal val NeonSoft = Color(0xFFE0DDF4)
+internal val NeonGloss = Color(0xFF5C5790)
+internal val NeonShell = Color(0xFF484478)
+internal val NeonShellShade = Color(0xFF3D396A)
+internal val NeonAqua = Color(0xFF92E8DB)
+internal val NeonRed = Color(0xFFFFADB8)
 
 fun Skin.palette(): Palette = when (this) {
     Skin.WIN95 -> Palette(Face, Face, Ink, InkSoft, TitleBlue, ErrorRed, dark = false)
     Skin.ORIGINAL -> Palette(Navy, Panel, Cream, Color(0xFFBDBDBD), Teal, Color(0xFFE57373), dark = true)
-    Skin.NEON -> Palette(NeonBg, NeonPanel, NeonText, NeonSoft, NeonLime, NeonRed, dark = true)
+    Skin.NEON -> Palette(NeonBg, NeonPanel, NeonText, NeonSoft, NeonAqua, NeonRed, dark = true)
 }
 
 val LocalSkin = staticCompositionLocalOf { Skin.NEON }

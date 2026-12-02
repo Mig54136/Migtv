@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.core.content.ContextCompat
 import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.Session
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.Dispatchers
@@ -38,8 +39,19 @@ object AudioRelay {
     /** Dernier message de FFmpeg (diagnostic). */
     val lastLog: String get() = run?.lastLog.orEmpty()
 
-    /** Démarre le relais et renvoie l'URL HLS locale, une fois les premiers segments prêts. */
-    suspend fun start(context: Context, url: String, live: Boolean): String = withContext(Dispatchers.IO) {
+    /** Durée d'un film en millisecondes (0 si inconnue), lue par FFprobe. */
+    suspend fun probeDurationMs(url: String): Long = withContext(Dispatchers.IO) {
+        runCatching {
+            FFprobeKit.getMediaInformation(url, 15_000).mediaInformation?.duration
+                ?.toDoubleOrNull()?.let { (it * 1000).toLong() }
+        }.getOrNull() ?: 0L
+    }
+
+    /**
+     * Démarre le relais et renvoie l'URL HLS locale, une fois les premiers segments prêts.
+     * [startMs] : position de départ d'un film (ignorée en direct).
+     */
+    suspend fun start(context: Context, url: String, live: Boolean, startMs: Long = 0): String = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         stop()
         appContext = app
@@ -61,10 +73,15 @@ object AudioRelay {
                 "-i", url
             ) else arrayOf(
                 "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
-                "-re", "-i", url
+                // Démarrage à la position demandée (recherche dans le fichier distant).
+                "-ss", "%.3f".format(java.util.Locale.ROOT, startMs / 1000.0),
+                // Deux fois plus vite que la lecture : démarrage rapide, avance confortable.
+                "-readrate", "2",
+                "-i", url
             )
             val output = if (live) arrayOf(
-                "-hls_list_size", "6",
+                // Fenêtre de retour d'environ 5 minutes (75 segments de 4 s).
+                "-hls_list_size", "75",
                 // Garde quelques segments déjà retirés de la liste pour un Chromecast en retard.
                 "-hls_delete_threshold", "6",
                 "-hls_flags", "delete_segments+independent_segments+temp_file+omit_endlist"

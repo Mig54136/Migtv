@@ -10,8 +10,19 @@ android {
         applicationId = "fr.migtv.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
+    }
+    // Clé de debug fixe, versionnée : la CI et les builds locaux signent pareil, ce qui permet
+    // de mettre à jour l'application sans la désinstaller (et sans perdre les profils).
+    // Clé de debug publique (mot de passe « android »), à ne jamais utiliser pour une publication.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions {

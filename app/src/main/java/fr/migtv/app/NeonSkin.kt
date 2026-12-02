@@ -1,27 +1,31 @@
 package fr.migtv.app
 
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -30,58 +34,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 
-// Habillage « néon fin 90 » : fond presque noir, filets fluo fins et légèrement lumineux,
-// titres en monospace. Un seul accent par élément pour rester sobre.
-
-/** Style de texte lumineux (halo de la couleur du texte). */
-private fun glow(color: Color, size: Int, bold: Boolean = true) = TextStyle(
-    color = color,
-    fontFamily = FontFamily.Monospace,
-    fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-    fontSize = size.sp,
-    letterSpacing = 2.sp,
-    shadow = Shadow(color.copy(alpha = 0.8f), Offset.Zero, blurRadius = 14f)
+// Le plastique teinté de la fin des années 90 inspire les coques et les boutons.
+// Le catalogue garde un fond mat pour que les titres restent faciles à parcourir.
+private val HousingShape = RoundedCornerShape(14.dp)
+private val ControlShape = RoundedCornerShape(8.dp)
+private val CapsuleShape = RoundedCornerShape(percent = 50)
+private val TintedPlastic = Brush.verticalGradient(
+    0f to NeonGloss, 0.46f to NeonShell, 0.49f to NeonShellShade, 1f to NeonPanel
 )
-
-/** Bordure fine, avec un halo diffus quand [glow] est vrai. */
-private fun Modifier.neonBorder(
-    color: Color,
-    glow: Boolean = true,
-    fill: Color = Color.Transparent,
-    radius: Dp = 3.dp
-): Modifier = drawBehind {
-    val r = CornerRadius(radius.toPx())
-    if (fill != Color.Transparent) drawRoundRect(fill, cornerRadius = r)
-    if (glow) {
-        for (i in 3 downTo 1) {
-            drawRoundRect(color.copy(alpha = 0.06f), cornerRadius = r, style = Stroke(i * 2.5f.dp.toPx()))
-        }
-    }
-    val s = 1.dp.toPx()
-    drawRoundRect(
-        color, topLeft = Offset(s / 2, s / 2), size = Size(size.width - s, size.height - s),
-        cornerRadius = r, style = Stroke(s)
-    )
-}
 
 @Composable
 internal fun NeonWindow(
@@ -92,28 +70,28 @@ internal fun NeonWindow(
     onTheme: (() -> Unit)?,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(modifier.background(NeonBg).padding(horizontal = 14.dp, vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("MIG", style = glow(NeonCyan, 24))
-            Text("TV", style = glow(NeonPink, 24))
-            Spacer(Modifier.weight(1f))
-            onTheme?.let { NeonButton("Thème", it, Modifier, enabled = true, compact = true) }
-            version?.let {
-                Text(it, color = NeonSoft, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
-                    modifier = Modifier.padding(start = 10.dp))
+    Column(modifier.background(NeonBg).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(
+            Modifier.fillMaxWidth().background(TintedPlastic, HousingShape)
+                .border(1.dp, NeonEdge, HousingShape).padding(10.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "MigTV", Modifier.weight(1f), color = NeonText,
+                    fontWeight = FontWeight.Black, fontSize = 23.sp
+                )
+                version?.let { Text(it, color = NeonSoft, fontSize = 12.sp) }
+                onTheme?.let { NeonButton("Thème", it, Modifier, enabled = true, compact = true) }
             }
+            Text(
+                title, color = NeonAqua, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
         }
-        Spacer(Modifier.height(8.dp))
-        Box(
-            Modifier.fillMaxWidth().height(1.dp)
-                .background(Brush.horizontalGradient(listOf(NeonCyan, NeonPink, Color.Transparent)))
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "> " + title.uppercase(),
-            color = NeonLime, fontFamily = FontFamily.Monospace, fontSize = 13.sp, letterSpacing = 2.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
         Spacer(Modifier.height(10.dp))
         Column(if (fill) Modifier.weight(1f) else Modifier, content = content)
     }
@@ -122,60 +100,56 @@ internal fun NeonWindow(
 @Composable
 internal fun NeonDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().neonBorder(NeonPink, fill = NeonPanel).padding(18.dp)) {
-            Text(title.uppercase(), style = glow(NeonPink, 15))
-            Spacer(Modifier.height(14.dp))
-            content()
+        Column(
+            Modifier.fillMaxWidth().clip(HousingShape).background(NeonPanel)
+                .border(1.dp, NeonEdge, HousingShape)
+        ) {
+            Text(
+                title, Modifier.fillMaxWidth().background(TintedPlastic)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                color = NeonText, fontSize = 17.sp, fontWeight = FontWeight.Bold
+            )
+            Column(Modifier.padding(16.dp), content = content)
         }
     }
 }
 
 @Composable
 internal fun NeonButton(text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean, compact: Boolean) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
     Box(
-        modifier
-            .defaultMinSize(minHeight = if (compact) 30.dp else 42.dp)
-            .neonBorder(
-                if (enabled) NeonCyan else NeonLine,
-                glow = enabled,
-                fill = if (pressed) NeonCyan.copy(alpha = 0.18f) else Color.Transparent
-            )
-            .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+        modifier.widthIn(min = if (compact) 0.dp else 44.dp)
+            .heightIn(min = if (compact) 34.dp else 44.dp)
+            .clip(CapsuleShape)
+            .background(if (enabled) TintedPlastic else SolidColor(NeonPanel))
+            .border(1.dp, if (enabled) NeonEdge else NeonDivider, CapsuleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = if (compact) 10.dp else 16.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text.uppercase(),
-            color = if (enabled) NeonCyan else NeonSoft,
-            fontFamily = FontFamily.Monospace,
-            fontSize = if (compact) 12.sp else 13.sp,
-            letterSpacing = 1.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            text, color = if (enabled) NeonText else NeonSoft,
+            fontWeight = FontWeight.SemiBold, fontSize = if (compact) 12.sp else 14.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
 internal fun NeonChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val source = remember { MutableInteractionSource() }
-    Text(
-        text,
-        color = if (selected) NeonText else NeonSoft,
-        fontSize = 13.sp,
-        maxLines = 1,
-        modifier = modifier
-            .neonBorder(
-                if (selected) NeonPink else NeonLine,
-                glow = selected,
-                fill = if (selected) NeonPink.copy(alpha = 0.15f) else Color.Transparent,
-                radius = 14.dp
-            )
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-    )
+    Box(
+        modifier.heightIn(min = 34.dp).clip(CapsuleShape)
+            .background(if (selected) NeonAqua else NeonPanel)
+            .border(1.dp, if (selected) NeonAqua else NeonEdge, CapsuleShape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text, color = if (selected) NeonBg else NeonSoft,
+            fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable
@@ -191,27 +165,29 @@ internal fun NeonField(
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     Column(modifier) {
-        Text(
-            label.uppercase(),
-            color = if (focused) NeonCyan else NeonSoft,
-            fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.5.sp
-        )
+        Text(label, color = if (focused) NeonAqua else NeonSoft, fontSize = 13.sp)
         Spacer(Modifier.height(4.dp))
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
             textStyle = TextStyle(color = NeonText, fontSize = 15.sp),
-            cursorBrush = SolidColor(NeonCyan),
+            cursorBrush = SolidColor(NeonAqua),
             keyboardOptions = keyboardOptions,
             visualTransformation = visualTransformation,
             interactionSource = source,
-            modifier = Modifier.fillMaxWidth()
-                .neonBorder(if (focused) NeonCyan else NeonLine, glow = focused, fill = NeonPanel)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
             decorationBox = { inner ->
-                Box {
-                    if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, color = NeonSoft, fontSize = 15.sp)
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        .background(NeonInset, ControlShape)
+                        .border(if (focused) 2.dp else 1.dp, if (focused) NeonAqua else NeonEdge, ControlShape)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (value.isEmpty() && placeholder.isNotEmpty()) {
+                        Text(placeholder, color = NeonSoft, fontSize = 15.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     inner()
                 }
             }
@@ -221,78 +197,78 @@ internal fun NeonField(
 
 @Composable
 internal fun NeonCheck(checked: Boolean, label: String, onChange: (Boolean) -> Unit, modifier: Modifier) {
-    val source = remember { MutableInteractionSource() }
+    val switchThumb = if (checked) NeonBg else NeonSoft
     Row(
-        modifier.clickable(interactionSource = source, indication = null) { onChange(!checked) },
+        modifier.heightIn(min = 44.dp)
+            .clip(ControlShape)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(20.dp).neonBorder(if (checked) NeonLime else NeonLine, glow = checked, fill = NeonPanel),
-            contentAlignment = Alignment.Center
+            Modifier.size(width = 38.dp, height = 22.dp)
+                .background(if (checked) NeonAqua else NeonInset, CapsuleShape)
+                .border(1.dp, if (checked) NeonAqua else NeonEdge, CapsuleShape)
+                .padding(4.dp),
+            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
         ) {
-            if (checked) Box(Modifier.size(10.dp).background(NeonLime))
+            Box(Modifier.size(14.dp).background(switchThumb, CapsuleShape))
         }
-        Spacer(Modifier.width(10.dp))
         Text(label, color = NeonText, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
 internal fun NeonTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Row(Modifier.fillMaxWidth()) {
-        labels.forEachIndexed { i, label ->
-            val on = i == selected
-            Column(
-                Modifier.weight(1f)
-                    .clickable(interactionSource = source, indication = null) { onSelect(i) }
-                    .padding(top = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+    Row(
+        Modifier.fillMaxWidth().background(NeonInset, ControlShape)
+            .border(1.dp, NeonDivider, ControlShape).padding(3.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        labels.forEachIndexed { index, label ->
+            val active = index == selected
+            Box(
+                Modifier.weight(1f).heightIn(min = 42.dp).clip(ControlShape)
+                    .background(if (active) NeonAqua else NeonPanel)
+                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) })
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
-                    label.uppercase(),
-                    style = if (on) glow(NeonText, 13).copy(shadow = Shadow(NeonPink, Offset.Zero, 14f))
-                    else TextStyle(color = NeonSoft, fontFamily = FontFamily.Monospace, fontSize = 13.sp, letterSpacing = 2.sp),
-                    maxLines = 1
-                )
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(if (on) 2.dp else 1.dp)
-                        .background(if (on) NeonPink else NeonLine)
+                    label, color = if (active) NeonBg else NeonText, fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
         }
     }
 }
 
-/** Barre indéterminée : un trait dégradé cyan → magenta qui traverse une piste sombre. */
+/** Le segment traverse la piste à l'intérieur de la capsule. */
 @Composable
 internal fun NeonProgress(modifier: Modifier) {
-    val transition = rememberInfiniteTransition(label = "progress")
-    val p by transition.animateFloat(
+    val transition = rememberInfiniteTransition(label = "chargement")
+    val position by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
-        label = "progress"
+        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing)),
+        label = "segment"
     )
     Box(
-        modifier.fillMaxWidth().height(3.dp).background(NeonLine).drawBehind {
-            val block = size.width * 0.3f
-            val left = ((size.width + block) * p - block).coerceAtLeast(0f)
-            val right = ((size.width + block) * p).coerceAtMost(size.width)
-            if (right > left) {
-                drawRect(
-                    Brush.horizontalGradient(listOf(NeonCyan, NeonPink), startX = left, endX = right),
-                    Offset(left, 0f), Size(right - left, size.height)
-                )
+        modifier.fillMaxWidth().height(6.dp).clip(CapsuleShape).background(NeonDivider)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }
+            .drawBehind {
+                val segmentWidth = size.width * 0.25f
+                val left = (size.width + segmentWidth) * position - segmentWidth
+                drawRect(NeonAqua, Offset(left, 0f), Size(segmentWidth, size.height))
             }
-        }
     )
 }
 
 @Composable
 internal fun NeonSeparator() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF1C1A2A)))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(NeonDivider))
 }
 
-internal fun Modifier.neonListBox(): Modifier = neonBorder(NeonLine, glow = false, fill = NeonPanel).padding(1.dp)
+internal fun Modifier.neonListBox(): Modifier =
+    clip(ControlShape).background(NeonPanel).border(1.dp, NeonDivider, ControlShape).padding(1.dp)

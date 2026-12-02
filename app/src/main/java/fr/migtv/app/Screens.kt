@@ -260,9 +260,53 @@ fun CastPicker(cast: CastViewModel) {
     }
 }
 
+/** 3725000 -> « 1:02:05 », 65000 -> « 1:05 ». */
+private fun clock(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/** Lecture / pause, recul et avance, avec la position. */
+@Composable
+private fun CastControls(cast: CastViewModel) {
+    val mode = cast.seekMode
+    val canSeek = mode != SeekMode.NONE
+    Text(
+        when (mode) {
+            SeekMode.NONE -> "Direct"
+            SeekMode.LIVE_WINDOW ->
+                if (cast.positionMs > -5_000) "Direct (retour possible jusqu'à ${clock(cast.durationMs)})"
+                else "Différé de ${clock(-cast.positionMs)} — retour possible jusqu'à ${clock(cast.durationMs)}"
+            else -> if (cast.durationMs > 0) "${clock(cast.positionMs)} / ${clock(cast.durationMs)}" else clock(cast.positionMs)
+        },
+        color = Mig.colors.soft, fontSize = 13.sp
+    )
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        MigButton("-30 s", onClick = { cast.seekBy(-30_000) }, enabled = canSeek, modifier = Modifier.weight(1f))
+        MigButton(if (cast.paused) "Lecture" else "Pause", onClick = cast::togglePause, modifier = Modifier.weight(1.3f))
+        MigButton("+30 s", onClick = { cast.seekBy(30_000) }, enabled = canSeek, modifier = Modifier.weight(1f))
+    }
+    if (mode == SeekMode.NATIVE || mode == SeekMode.RELAY_RESTART || mode == SeekMode.LIVE_WINDOW) {
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MigButton("-5 min", onClick = { cast.seekBy(-300_000) }, modifier = Modifier.weight(1f))
+            MigButton(
+                if (mode == SeekMode.LIVE_WINDOW) "Direct" else "+5 min",
+                onClick = { cast.seekBy(if (mode == SeekMode.LIVE_WINDOW) 3_600_000 else 300_000) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+    if (mode == SeekMode.RELAY_RESTART) {
+        Spacer(Modifier.height(4.dp))
+        Text("Film converti : chaque saut relance la conversion (quelques secondes).", color = Mig.colors.soft, fontSize = 12.sp)
+    }
+}
+
 @Composable
 fun CastPanel(cast: CastViewModel) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
         Text("Diffusion sur ${cast.deviceName}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Spacer(Modifier.height(14.dp))
         MigCheck(cast.converting, "Conversion audio (AAC)", cast::setConvert, Modifier.fillMaxWidth())
@@ -283,6 +327,8 @@ fun CastPanel(cast: CastViewModel) {
             Spacer(Modifier.height(10.dp))
             Text(it, color = Mig.colors.accent, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(14.dp))
+        CastControls(cast)
         Spacer(Modifier.height(16.dp))
         MigButton("Arrêter la diffusion", onClick = cast::stopCasting, modifier = Modifier.fillMaxWidth())
     }
