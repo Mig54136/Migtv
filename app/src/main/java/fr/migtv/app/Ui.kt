@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,11 +81,12 @@ fun MigField(
     modifier: Modifier = Modifier,
     placeholder: String = "",
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
 ) = when (Mig.skin) {
-    Skin.WIN95 -> Win95Field(value, onValueChange, label, modifier, placeholder, keyboardOptions, visualTransformation)
-    Skin.ORIGINAL -> OrigField(value, onValueChange, label, modifier, placeholder, keyboardOptions, visualTransformation)
-    Skin.NEON -> NeonField(value, onValueChange, label, modifier, placeholder, keyboardOptions, visualTransformation)
+    Skin.WIN95 -> Win95Field(value, onValueChange, label, modifier, placeholder, keyboardOptions, visualTransformation, keyboardActions)
+    Skin.ORIGINAL -> OrigField(value, onValueChange, label, modifier, placeholder, keyboardOptions, visualTransformation, keyboardActions)
+    Skin.NEON -> NeonField(value, onValueChange, label, modifier, placeholder, keyboardOptions, visualTransformation, keyboardActions)
 }
 
 @Composable

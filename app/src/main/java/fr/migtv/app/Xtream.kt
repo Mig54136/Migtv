@@ -16,7 +16,9 @@ data class Entry(
     val logo: String?,
     val group: String,
     val url: String,
-    val kind: Kind
+    val kind: Kind,
+    /** Identifiant stable (préférences par vidéo) : l'URL pour l'IPTV, la page pour le web (le lien du flux expire). */
+    val id: String = url
 )
 
 class XtreamException(message: String) : Exception(message)

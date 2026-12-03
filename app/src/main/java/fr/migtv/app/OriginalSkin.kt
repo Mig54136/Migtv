@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -102,7 +103,8 @@ internal fun OrigField(
     modifier: Modifier,
     placeholder: String,
     keyboardOptions: KeyboardOptions,
-    visualTransformation: VisualTransformation
+    visualTransformation: VisualTransformation,
+    keyboardActions: KeyboardActions
 ) {
     OutlinedTextField(
         value = value, onValueChange = onValueChange,
@@ -110,6 +112,7 @@ internal fun OrigField(
         placeholder = if (placeholder.isNotEmpty()) ({ Text(placeholder) }) else null,
         singleLine = true,
         keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
         visualTransformation = visualTransformation,
         modifier = modifier
     )

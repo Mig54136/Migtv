@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -154,7 +155,8 @@ internal fun Win95Field(
     modifier: Modifier = Modifier,
     placeholder: String = "",
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
     Column(modifier) {
         Text(label, fontSize = 13.sp)
@@ -166,6 +168,7 @@ internal fun Win95Field(
             textStyle = TextStyle(color = Ink, fontSize = 15.sp, fontFamily = FontFamily.SansSerif),
             cursorBrush = SolidColor(Ink),
             keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
             visualTransformation = visualTransformation,
             modifier = Modifier.fillMaxWidth().bevel(raised = false, fill = Hilite).padding(horizontal = 8.dp, vertical = 8.dp),
             decorationBox = { inner ->

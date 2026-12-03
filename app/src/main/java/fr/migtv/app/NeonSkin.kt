@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -396,7 +397,8 @@ internal fun NeonField(
     modifier: Modifier,
     placeholder: String,
     keyboardOptions: KeyboardOptions,
-    visualTransformation: VisualTransformation
+    visualTransformation: VisualTransformation,
+    keyboardActions: KeyboardActions
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
@@ -410,6 +412,7 @@ internal fun NeonField(
             textStyle = TextStyle(color = NeonText, fontSize = 15.sp),
             cursorBrush = SolidColor(NeonYellow),
             keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
             visualTransformation = visualTransformation,
             interactionSource = source,
             modifier = Modifier.fillMaxWidth()

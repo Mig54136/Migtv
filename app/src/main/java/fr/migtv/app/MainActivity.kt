@@ -2,6 +2,7 @@ package fr.migtv.app
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -33,16 +34,30 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.ui.PlayerView
 
 class MainActivity : ComponentActivity() {
+    /** Lien reçu par « Partager » (Chrome…), à ouvrir dans la source web. */
+    private val sharedLink = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DebugLog.init(applicationContext)
-        setContent { MigApp() }
+        if (savedInstanceState == null) readShare(intent)
+        setContent { MigApp(sharedLink) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readShare(intent)
+    }
+
+    private fun readShare(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        sharedLink.value = intent.getStringExtra(Intent.EXTRA_TEXT)?.let(Web::firstUrl)
     }
 }
 
 @Composable
-private fun MigApp(vm: PlayerViewModel = viewModel(), cat: CatalogViewModel = viewModel(),
-    cast: CastViewModel = viewModel()
+private fun MigApp(sharedLink: MutableState<String?>, vm: PlayerViewModel = viewModel(), cat: CatalogViewModel = viewModel(),
+    cast: CastViewModel = viewModel(), web: WebViewModel = viewModel()
 ) {
     val activity = LocalContext.current as ComponentActivity
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -57,6 +72,12 @@ private fun MigApp(vm: PlayerViewModel = viewModel(), cat: CatalogViewModel = vi
     val uiPrefs = remember { activity.getSharedPreferences("ui", Context.MODE_PRIVATE) }
     var skin by remember { mutableStateOf(Skin.from(uiPrefs.getString("skin", null))) }
     var choosingSkin by remember { mutableStateOf(false) }
+    // Source affichée hors lecture : listes IPTV ou vidéos web (mémorisée).
+    var webSource by remember { mutableStateOf(uiPrefs.getBoolean("web", false)) }
+    fun setSource(w: Boolean) {
+        webSource = w
+        uiPrefs.edit().putBoolean("web", w).apply()
+    }
 
     // Fond clair : icônes sombres dans les barres système (et inversement).
     SideEffect {
@@ -87,6 +108,17 @@ private fun MigApp(vm: PlayerViewModel = viewModel(), cat: CatalogViewModel = vi
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
     BackHandler(enabled = vm.playing) { leavePlayer() }
+    BackHandler(enabled = !vm.playing && webSource && web.searched != null) { web.clearSearch() }
+
+    // Page partagée vers MigTV : source web, puis lecture (remplace la lecture en cours).
+    val link = sharedLink.value
+    LaunchedEffect(link) {
+        if (link == null) return@LaunchedEffect
+        sharedLink.value = null
+        if (vm.playing) leavePlayer()
+        setSource(true)
+        web.open(link) { vm.play(it) }
+    }
 
     // Pendant un cast, le lecteur local lâche le flux ; il le reprend à la fin de la diffusion.
     DisposableEffect(cast, vm) {
@@ -129,6 +161,7 @@ private fun MigApp(vm: PlayerViewModel = viewModel(), cat: CatalogViewModel = vi
         } else {
             val title = when {
                 vm.playing -> vm.entry?.name ?: "Lecture"
+                webSource -> "Vidéos web"
                 cat.starting -> "MigTV"
                 cat.formProfile != null -> if (cat.formProfile?.id.isNullOrEmpty()) "Nouveau profil" else "Modifier le profil"
                 cat.active == null -> "Mes profils"
@@ -171,14 +204,20 @@ private fun MigApp(vm: PlayerViewModel = viewModel(), cat: CatalogViewModel = vi
                             }
                         }
                     }
-                } else if (cat.starting) {
-                    StartingScreen()
-                } else if (cat.formProfile != null) {
-                    ProfileForm(cat, cat.formProfile!!)
-                } else if (cat.active == null) {
-                    ProfilesScreen(cat)
                 } else {
-                    CatalogScreen(cat, onPlay = { vm.play(it) })
+                    SourceSwitch(webSource, ::setSource)
+                    Spacer(Modifier.height(8.dp))
+                    if (webSource) {
+                        WebScreen(web, onPlay = { vm.play(it) })
+                    } else if (cat.starting) {
+                        StartingScreen()
+                    } else if (cat.formProfile != null) {
+                        ProfileForm(cat, cat.formProfile!!)
+                    } else if (cat.active == null) {
+                        ProfilesScreen(cat)
+                    } else {
+                        CatalogScreen(cat, onPlay = { vm.play(it) })
+                    }
                 }
             }
         }

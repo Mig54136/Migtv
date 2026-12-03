@@ -200,14 +200,14 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun key(e: Entry) = "conv:${e.url.hashCode()}"
+    private fun key(e: Entry) = "conv:${e.id.hashCode()}"
 
     private fun refreshRoutes() {
         routes = router.routes.filter { it.matchesSelector(selector) && !it.isDefaultOrBluetooth }
     }
 
     fun openPicker(entry: Entry) {
-        if (target?.url != entry.url) {
+        if (target?.id != entry.id) {
             vodOffsetMs = 0; vodDurationMs = 0; vodProbed = false; directStartMs = 0
         }
         target = entry
@@ -479,10 +479,11 @@ class CastViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun send(client: RemoteMediaClient, entry: Entry, url: String, live: Boolean, startMs: Long) {
+        val path = url.substringBefore('?') // les liens web portent un jeton après le « ? »
         val contentType = when {
-            url.endsWith(".m3u8") -> "application/x-mpegURL"
-            url.endsWith(".mkv") -> "video/x-matroska"
-            url.endsWith(".mp4") -> "video/mp4"
+            path.endsWith(".m3u8") -> "application/x-mpegURL"
+            path.endsWith(".mkv") -> "video/x-matroska"
+            path.endsWith(".mp4") -> "video/mp4"
             else -> "video/mp2t"
         }
         val meta = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
