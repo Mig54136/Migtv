@@ -78,14 +78,25 @@ import androidx.compose.ui.window.Dialog
 /** Flou réel du halo à partir d'Android 9 ; avant, couches transparentes superposées. */
 private val realBlur = Build.VERSION.SDK_INT >= 28
 
-private fun haloPaint(color: Color, width: Float, blur: Float) = android.graphics.Paint().apply {
-    isAntiAlias = true
-    style = android.graphics.Paint.Style.STROKE
-    strokeWidth = width
-    strokeCap = android.graphics.Paint.Cap.ROUND
-    strokeJoin = android.graphics.Paint.Join.ROUND
-    this.color = color.toArgb()
-    maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+/**
+ * Pinceaux de halo, réutilisés : en créer un (et son flou) à chaque dessin de chaque bouton
+ * sollicitait inutilement le ramasse-miettes pendant les défilements. Peu de combinaisons existent.
+ */
+private val haloPaints = HashMap<Triple<Int, Float, Float>, android.graphics.Paint>()
+
+private fun haloPaint(color: Color, width: Float, blur: Float): android.graphics.Paint {
+    val argb = color.toArgb()
+    return haloPaints.getOrPut(Triple(argb, width, blur)) {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = width
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+            this.color = argb
+            maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+        }
+    }
 }
 
 /** Tube néon rectangulaire arrondi : halo, tube coloré et cœur clair. */
@@ -507,3 +518,24 @@ internal fun NeonSeparator() {
 
 internal fun Modifier.neonListBox(): Modifier =
     drawBehind { tube(NeonLine, 10.dp, glow = 0f, fill = NeonPanel) }.padding(2.dp)
+
+/** Barre de lecture néon : piste mate, partie lue en tube rose, curseur jaune lumineux. */
+internal fun DrawScope.neonSeekBar(fraction: Float, buffered: Float, dragging: Boolean) {
+    val pad = 12.dp.toPx()
+    val y = size.height / 2
+    val w = size.width - 2 * pad
+    drawLine(NeonLine, Offset(pad, y), Offset(pad + w, y), 4.dp.toPx(), StrokeCap.Round)
+    if (buffered > 0f) {
+        drawLine(NeonCyan.copy(alpha = 0.35f), Offset(pad, y), Offset(pad + w * buffered, y), 4.dp.toPx(), StrokeCap.Round)
+    }
+    if (fraction > 0f) tubeLine(NeonPink, Offset(pad, y), Offset(pad + w * fraction, y), 3.dp)
+    val c = Offset(pad + w * fraction, y)
+    val r = (if (dragging) 10.dp else 8.dp).toPx()
+    if (realBlur) {
+        drawIntoCanvas {
+            it.nativeCanvas.drawCircle(c.x, c.y, r, haloPaint(NeonYellow.copy(alpha = 0.9f), 3.dp.toPx(), 7.dp.toPx()))
+        }
+    }
+    drawCircle(NeonYellow, r, c)
+    drawCircle(lerp(NeonYellow, Color.White, 0.6f), r * 0.45f, c)
+}

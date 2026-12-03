@@ -43,14 +43,18 @@ object DebugLog {
     @Synchronized
     fun hide(secret: String?) {
         if (secret.isNullOrBlank() || secret.length < 3) return
-        secrets += secret
+        if (!secrets.add(secret)) return
         secrets += java.net.URLEncoder.encode(secret, "UTF-8")
+        // Trié une fois ici, pas à chaque ligne : les plus longues d'abord (une URL complète
+        // avant l'utilisateur qu'elle contient).
+        sortedSecrets = secrets.sortedByDescending { it.length }
     }
+
+    private var sortedSecrets = emptyList<String>()
 
     private fun clean(text: String): String {
         var t = text
-        // Les plus longues d'abord : une URL complète avant l'utilisateur qu'elle contient.
-        secrets.sortedByDescending { it.length }.forEach { t = t.replace(it, "<masqué>") }
+        for (s in sortedSecrets) if (t.contains(s)) t = t.replace(s, "<masqué>")
         return t
     }
 

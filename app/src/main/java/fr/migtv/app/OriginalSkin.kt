@@ -24,6 +24,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -138,4 +141,16 @@ internal fun OrigProgress(modifier: Modifier) {
 @Composable
 internal fun OrigSeparator() {
     HorizontalDivider(color = Panel)
+}
+
+/** Barre de lecture d'origine : piste arrondie, partie lue sarcelle, curseur rond. */
+internal fun DrawScope.origSeekBar(fraction: Float, buffered: Float) {
+    val pad = 10.dp.toPx()
+    val y = size.height / 2
+    val w = size.width - 2 * pad
+    val t = 4.dp.toPx()
+    drawLine(Panel, Offset(pad, y), Offset(pad + w, y), t, StrokeCap.Round)
+    if (buffered > 0f) drawLine(Teal.copy(alpha = 0.35f), Offset(pad, y), Offset(pad + w * buffered, y), t, StrokeCap.Round)
+    drawLine(Teal, Offset(pad, y), Offset(pad + w * fraction, y), t, StrokeCap.Round)
+    drawCircle(Teal, 8.dp.toPx(), Offset(pad + w * fraction, y))
 }

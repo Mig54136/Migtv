@@ -25,19 +25,34 @@ object AudioRelay {
     /** État d'une exécution de FFmpeg : chaque démarrage a le sien (pas de mélange avec l'ancienne). */
     private class Run {
         @Volatile var session: Session? = null
+        /** Arrêt de FFmpeg non demandé (coupure du flux). */
         @Volatile var ended = false
+        /** FFmpeg réellement terminé (l'annulation est asynchrone). */
+        @Volatile var finished = false
+        @Volatile var stopping = false
         @Volatile var lastLog = ""
     }
 
     private var appContext: Context? = null
     private var server: RelayServer? = null
     @Volatile private var run: Run? = null
+    /** Dossier HLS de l'exécution en cours : un par exécution, pour ne jamais mélanger deux FFmpeg. */
+    @Volatile private var runDir: File? = null
 
     /** Vrai si FFmpeg s'est arrêté tout seul (coupure du flux) alors que le relais devait tourner. */
     val crashed: Boolean get() = run?.ended == true
 
     /** Dernier message de FFmpeg (diagnostic). */
     val lastLog: String get() = run?.lastLog.orEmpty()
+
+    /** Durée déjà convertie (somme des segments de la liste), en millisecondes. */
+    fun producedMs(): Long {
+        val f = runDir?.let { File(it, "live.m3u8") } ?: return 0
+        val text = runCatching { f.readText() }.getOrNull() ?: return 0
+        return text.lineSequence().filter { it.startsWith("#EXTINF:") }
+            .sumOf { it.removePrefix("#EXTINF:").substringBefore(',').toDoubleOrNull() ?: 0.0 }
+            .let { (it * 1000).toLong() }
+    }
 
     /** Durée d'un film en millisecondes (0 si inconnue), lue par FFprobe. */
     suspend fun probeDurationMs(url: String): Long = withContext(Dispatchers.IO) {
@@ -53,11 +68,22 @@ object AudioRelay {
      */
     suspend fun start(context: Context, url: String, live: Boolean, startMs: Long = 0): String = withContext(Dispatchers.IO) {
         val app = context.applicationContext
+        val old = run
         stop()
         appContext = app
         try {
+            // L'ancien FFmpeg doit avoir lâché le flux : beaucoup de serveurs IPTV n'acceptent
+            // qu'une connexion, et la nouvelle attendrait (démarrages de 20 à 30 s).
+            if (old != null) {
+                val t = System.currentTimeMillis()
+                while (!old.finished && System.currentTimeMillis() - t < 6_000) delay(100)
+                DebugLog.log("relais", "ancien FFmpeg terminé en ${System.currentTimeMillis() - t} ms (fini=${old.finished})")
+            }
             val ip = wifiIp(app) ?: throw IOException("Pas de réseau Wi-Fi local")
-            val dir = File(app.cacheDir, "relay").apply { deleteRecursively(); mkdirs() }
+            val base = File(app.cacheDir, "relay").apply { mkdirs() }
+            base.listFiles()?.forEach { it.deleteRecursively() }
+            val dir = File(base, "r${System.currentTimeMillis()}").apply { mkdirs() }
+            runDir = dir
             ContextCompat.startForegroundService(app, Intent(app, RelayService::class.java))
 
             val srv = RelayServer(dir, fromStart = !live)
@@ -114,7 +140,10 @@ object AudioRelay {
             synchronized(this@AudioRelay) { run = current }
             current.session = FFmpegKit.executeWithArgumentsAsync(
                 args,
-                { current.ended = true },
+                {
+                    current.finished = true
+                    if (!current.stopping) current.ended = true
+                },
                 { log ->
                     log.message?.trim()?.takeIf { it.isNotEmpty() }?.let {
                         current.lastLog = it
@@ -150,10 +179,11 @@ object AudioRelay {
     @Synchronized
     fun stop() {
         run?.let { r ->
-            r.ended = false // arrêt volontaire, pas une panne
+            r.stopping = true // arrêt volontaire, pas une panne
             r.session?.let { FFmpegKit.cancel(it.sessionId) }
         }
         run = null
+        runDir = null
         server?.stop()
         server = null
         appContext?.let { it.stopService(Intent(it, RelayService::class.java)) }

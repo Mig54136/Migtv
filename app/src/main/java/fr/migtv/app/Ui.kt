@@ -1,12 +1,30 @@
 package fr.migtv.app
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 // Composants communs aux écrans : chacun se dessine selon l'habillage courant (Mig.skin).
 // Les écrans n'utilisent que ces composants et `Text`.
@@ -106,6 +124,74 @@ fun Modifier.listBox(): Modifier = when (Mig.skin) {
     Skin.WIN95 -> bevel(raised = false, fill = Hilite).padding(2.dp)
     Skin.ORIGINAL -> this
     Skin.NEON -> neonListBox()
+}
+
+/** 3725000 -> « 1:02:05 », 65000 -> « 1:05 ». */
+internal fun clockText(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/**
+ * Barre de lecture d'un film : toucher ou glisser le curseur pour choisir le moment.
+ * Pendant le glissement, seule l'heure visée change ; le saut part au relâchement.
+ * [bufferedMs] : partie déjà disponible (conversion), dessinée plus claire ; 0 si sans objet.
+ */
+@Composable
+fun MigSeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    bufferedMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (durationMs <= 0) return
+    val skin = Mig.skin
+    val seek by rememberUpdatedState(onSeek)
+    val duration by rememberUpdatedState(durationMs)
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val fraction = drag ?: (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    val buffered = (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f)
+
+    Column(modifier) {
+        Box(
+            Modifier.fillMaxWidth().height(36.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { o -> seek(((o.x / size.width).coerceIn(0f, 1f) * duration).toLong()) }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { o -> drag = (o.x / size.width).coerceIn(0f, 1f) },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            drag = (change.position.x / size.width).coerceIn(0f, 1f)
+                        },
+                        onDragEnd = {
+                            drag?.let { seek((it * duration).toLong()) }
+                            drag = null
+                        },
+                        onDragCancel = { drag = null }
+                    )
+                }
+                .drawBehind {
+                    when (skin) {
+                        Skin.WIN95 -> win95SeekBar(fraction, buffered)
+                        Skin.ORIGINAL -> origSeekBar(fraction, buffered)
+                        Skin.NEON -> neonSeekBar(fraction, buffered, drag != null)
+                    }
+                }
+        )
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                clockText((fraction * durationMs).toLong()),
+                color = if (drag != null) Mig.colors.accent else Mig.colors.text,
+                fontSize = 13.sp,
+                fontWeight = if (drag != null) FontWeight.Bold else FontWeight.Normal
+            )
+            Spacer(Modifier.weight(1f))
+            Text(clockText(durationMs), color = Mig.colors.soft, fontSize = 13.sp)
+        }
+    }
 }
 
 /** Dialogue de choix du thème. */

@@ -233,3 +233,32 @@ internal fun Win95Progress(modifier: Modifier = Modifier) {
         }
     )
 }
+
+/** Barre de lecture Windows 95 : glissière en creux, partie lue bleue, curseur en relief. */
+internal fun DrawScope.win95SeekBar(fraction: Float, buffered: Float) {
+    val px = 1.dp.toPx()
+    val pad = 8.dp.toPx()
+    val h = 10.dp.toPx()
+    val top = (size.height - h) / 2
+    val w = size.width - 2 * pad
+    drawRect(Hilite, Offset(pad, top), Size(w, h))
+    if (buffered > 0f) drawRect(Light, Offset(pad, top), Size(w * buffered, h))
+    drawRect(TitleBlue, Offset(pad, top), Size(w * fraction, h))
+    // Creux : ombre en haut à gauche, lumière en bas à droite.
+    drawRect(Shadow, Offset(pad, top), Size(w, px))
+    drawRect(Shadow, Offset(pad, top), Size(px, h))
+    drawRect(Hilite, Offset(pad, top + h - px), Size(w, px))
+    drawRect(Hilite, Offset(pad + w - px, top), Size(px, h))
+    // Curseur en relief.
+    val tw = 12.dp.toPx()
+    val th = 26.dp.toPx()
+    val x = pad + w * fraction - tw / 2
+    val y = (size.height - th) / 2
+    drawRect(Face, Offset(x, y), Size(tw, th))
+    drawRect(Hilite, Offset(x, y), Size(tw, px))
+    drawRect(Hilite, Offset(x, y), Size(px, th))
+    drawRect(DarkShadow, Offset(x, y + th - px), Size(tw, px))
+    drawRect(DarkShadow, Offset(x + tw - px, y), Size(px, th))
+    drawRect(Shadow, Offset(x + px, y + th - 2 * px), Size(tw - 2 * px, px))
+    drawRect(Shadow, Offset(x + tw - 2 * px, y + px), Size(px, th - 2 * px))
+}

@@ -286,7 +286,17 @@ private fun clock(ms: Long): String {
 private fun CastControls(cast: CastViewModel) {
     val mode = cast.seekMode
     val canSeek = mode != SeekMode.NONE
-    Text(
+    val film = mode == SeekMode.NATIVE || mode == SeekMode.RELAY_RESTART
+    if (film && cast.durationMs > 0) {
+        // Film : barre de lecture (toucher ou glisser) ; la partie déjà convertie est plus claire.
+        MigSeekBar(
+            positionMs = cast.positionMs,
+            durationMs = cast.durationMs,
+            bufferedMs = if (mode == SeekMode.RELAY_RESTART) cast.bufferedMs else 0,
+            onSeek = { cast.seekTo(it) },
+            modifier = Modifier.fillMaxWidth()
+        )
+    } else Text(
         when (mode) {
             SeekMode.NONE -> "Direct"
             SeekMode.LIVE_WINDOW ->
@@ -315,7 +325,10 @@ private fun CastControls(cast: CastViewModel) {
     }
     if (mode == SeekMode.RELAY_RESTART) {
         Spacer(Modifier.height(4.dp))
-        Text("Film converti : chaque saut relance la conversion (quelques secondes).", color = Mig.colors.soft, fontSize = 12.sp)
+        Text(
+            "Saut instantané dans la partie déjà convertie (plus claire) ; au-delà, la conversion repart de là (quelques secondes).",
+            color = Mig.colors.soft, fontSize = 12.sp
+        )
     }
 }
 
