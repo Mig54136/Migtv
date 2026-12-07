@@ -10,8 +10,8 @@ android {
         applicationId = "fr.migtv.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.6.0"
+        versionCode = 8
+        versionName = "0.7.0"
     }
     // Clé de debug fixe, versionnée : la CI et les builds locaux signent pareil, ce qui permet
     // de mettre à jour l'application sans la désinstaller (et sans perdre les profils).
@@ -50,4 +50,6 @@ dependencies {
     // Non déclarée dans le POM du fork, mais requise par l'API FFmpegKit à l'exécution
     implementation("com.arthenica:smart-exception-java:0.2.1")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
+    // Affichage riche : logos des chaînes et affiches (caches mémoire et disque intégrés)
+    implementation("io.coil-kt:coil-compose:2.7.0")
 }

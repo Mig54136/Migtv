@@ -21,6 +21,9 @@ data class Entry(
     val id: String = url
 )
 
+/** Émission du guide des programmes (heures en millisecondes depuis l'époque). */
+data class Programme(val title: String, val description: String, val startMs: Long, val endMs: Long)
+
 class XtreamException(message: String) : Exception(message)
 
 object Xtream {
@@ -92,6 +95,48 @@ object Xtream {
         } catch (e: IOException) {
             tmp.delete()
             throw e
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Identifiant Xtream d'une chaîne : dernier segment de son URL, sans extension (…/user/pass/12345.ts). */
+    fun streamId(url: String): String? {
+        val seg = url.substringBefore('?').substringAfterLast('/').substringBefore('.')
+        return seg.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+    }
+
+    /** Titres et descriptions de l'EPG Xtream : en Base64 chez la plupart des serveurs, parfois en clair. */
+    private fun b64(s: String): String {
+        if (s.isEmpty()) return s
+        return try {
+            String(android.util.Base64.decode(s, android.util.Base64.DEFAULT), Charsets.UTF_8)
+        } catch (e: IllegalArgumentException) {
+            s
+        }
+    }
+
+    /** Programmes en cours et à venir d'une chaîne (`get_short_epg`), déjà terminés exclus. */
+    fun shortEpg(server: String, user: String, pass: String, streamId: String, limit: Int = 12): List<Programme> {
+        val conn = open("$server/player_api.php?username=${q(user)}&password=${q(pass)}&action=get_short_epg&stream_id=$streamId&limit=$limit")
+        try {
+            if (conn.responseCode != 200) throw XtreamException("EPG : HTTP ${conn.responseCode}")
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val list = try {
+                JSONObject(body).optJSONArray("epg_listings")
+            } catch (e: JSONException) {
+                null
+            } ?: return emptyList()
+            val now = System.currentTimeMillis()
+            val out = ArrayList<Programme>(list.length())
+            for (i in 0 until list.length()) {
+                val o = list.optJSONObject(i) ?: continue
+                val start = o.optString("start_timestamp").toLongOrNull() ?: continue
+                val end = (o.optString("stop_timestamp").ifEmpty { o.optString("end_timestamp") }).toLongOrNull() ?: continue
+                if (end * 1000 <= now) continue
+                out.add(Programme(b64(o.optString("title")).trim(), b64(o.optString("description")).trim(), start * 1000, end * 1000))
+            }
+            return out.sortedBy { it.startMs }
         } finally {
             conn.disconnect()
         }

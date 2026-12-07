@@ -38,6 +38,13 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var catalog by mutableStateOf(Catalog.EMPTY)
         private set
+    /** Guide des programmes du profil ouvert (affichage riche). */
+    val epg = EpgCache(viewModelScope)
+
+    private fun activate(p: Profile?) {
+        epg.reset(p) // identifiants éventuellement modifiés : guide rechargé
+        active = p
+    }
 
     init {
         viewModelScope.launch {
@@ -54,7 +61,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             } else if (last != null && cacheFile(last).exists()) {
                 try {
                     catalog = withContext(Dispatchers.IO) { Catalog(Xtream.parseM3u(cacheFile(last))) }
-                    active = last
+                    activate(last)
                 } catch (e: IOException) {
                     // Cache illisible : l'utilisateur choisira son profil et la playlist sera retéléchargée.
                 }
@@ -85,7 +92,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             error = null
             try {
                 catalog = withContext(Dispatchers.IO) { Catalog(Xtream.parseM3u(f)) }
-                active = p
+                activate(p)
                 store.lastActive = p.id
             } catch (e: IOException) {
                 connect(p)
@@ -117,7 +124,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 profiles = profiles.filter { it.id != p.id } + p
                 store.saveProfiles(profiles)
                 store.lastActive = p.id
-                active = p
+                activate(p)
                 formProfile = null
             } catch (e: XtreamException) {
                 error = e.message
@@ -136,7 +143,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Retour au choix des profils (sans rien supprimer). */
     fun switchProfile() {
-        active = null
+        activate(null)
         catalog = Catalog.EMPTY
         error = null
         store.lastActive = null

@@ -171,7 +171,7 @@ fun ProfileForm(vm: CatalogViewModel, profile: Profile) {
 }
 
 @Composable
-fun CatalogScreen(vm: CatalogViewModel, onPlay: (Entry) -> Unit) {
+fun CatalogScreen(vm: CatalogViewModel, rich: Boolean, onPlay: (Entry) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var group by rememberSaveable(tab) { mutableStateOf<String?>(null) }
@@ -228,7 +228,10 @@ fun CatalogScreen(vm: CatalogViewModel, onPlay: (Entry) -> Unit) {
             items(groups) { g -> MigChip(g, group == g, { group = g }) }
         }
         Spacer(Modifier.height(8.dp))
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().listBox()) {
+        if (rich) {
+            if (kind == Kind.LIVE) RichChannelList(shown, vm.epg, onPlay, Modifier.weight(1f).fillMaxWidth())
+            else PosterGrid(shown, onPlay, Modifier.weight(1f).fillMaxWidth())
+        } else LazyColumn(Modifier.weight(1f).fillMaxWidth().listBox()) {
             items(shown) { e ->
                 Column(
                     Modifier.fillMaxWidth()

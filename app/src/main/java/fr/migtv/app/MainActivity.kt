@@ -72,6 +72,8 @@ private fun MigApp(sharedLink: MutableState<String?>, vm: PlayerViewModel = view
     val uiPrefs = remember { activity.getSharedPreferences("ui", Context.MODE_PRIVATE) }
     var skin by remember { mutableStateOf(Skin.from(uiPrefs.getString("skin", null))) }
     var choosingSkin by remember { mutableStateOf(false) }
+    // Affichage riche (logos, affiches, guide TV) ou simple (listes de texte), mémorisé.
+    var rich by remember { mutableStateOf(uiPrefs.getBoolean("rich", false)) }
     // Source affichée hors lecture : listes IPTV ou vidéos web (mémorisée).
     var webSource by remember { mutableStateOf(uiPrefs.getBoolean("web", false)) }
     fun setSource(w: Boolean) {
@@ -150,6 +152,8 @@ private fun MigApp(sharedLink: MutableState<String?>, vm: PlayerViewModel = view
             ThemePicker(
                 current = skin,
                 onPick = { skin = it; uiPrefs.edit().putString("skin", it.name).apply() },
+                rich = rich,
+                onRich = { rich = it; uiPrefs.edit().putBoolean("rich", it).apply() },
                 onDismiss = { choosingSkin = false }
             )
         }
@@ -216,7 +220,7 @@ private fun MigApp(sharedLink: MutableState<String?>, vm: PlayerViewModel = view
                     } else if (cat.active == null) {
                         ProfilesScreen(cat)
                     } else {
-                        CatalogScreen(cat, onPlay = { vm.play(it) })
+                        CatalogScreen(cat, rich, onPlay = { vm.play(it) })
                     }
                 }
             }

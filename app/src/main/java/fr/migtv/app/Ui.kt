@@ -198,11 +198,19 @@ fun MigSeekBar(
 
 /** Dialogue de choix du thème. */
 @Composable
-fun ThemePicker(current: Skin, onPick: (Skin) -> Unit, onDismiss: () -> Unit) {
+fun ThemePicker(current: Skin, onPick: (Skin) -> Unit, rich: Boolean, onRich: (Boolean) -> Unit, onDismiss: () -> Unit) {
     MigDialog("Thème", onDismiss) {
         Skin.entries.forEach { s ->
             MigCheck(s == current, s.label, { onPick(s) }, Modifier.padding(vertical = 8.dp))
         }
+        Spacer(Modifier.height(10.dp))
+        Text("Affichage du catalogue", fontWeight = FontWeight.Bold)
+        MigCheck(!rich, "Simple : listes de texte", { onRich(false) }, Modifier.padding(vertical = 8.dp))
+        MigCheck(rich, "Riche : logos, affiches, guide TV", { onRich(true) }, Modifier.padding(vertical = 8.dp))
+        Text(
+            "L'affichage riche télécharge les images et le programme des chaînes visibles : plus de données et de batterie.",
+            color = Mig.colors.soft, fontSize = 12.sp
+        )
         MigButton("Fermer", onClick = onDismiss, modifier = Modifier.padding(top = 10.dp))
     }
 }
