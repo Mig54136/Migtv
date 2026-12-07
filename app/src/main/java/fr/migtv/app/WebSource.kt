@@ -167,7 +167,22 @@ object TokyVideo : VideoSite {
             val prev = byUrl[h.pageUrl]
             byUrl[h.pageUrl] = if (prev == null) h else if (prev.durationS == 0) prev.copy(durationS = h.durationS) else prev
         }
-        byUrl.values.toList()
+        withDurations(byUrl.values.toList())
+    }
+
+    /** Complète la durée des résultats qui ne l'ont pas (12 pages au plus, 6 à la fois). */
+    private suspend fun withDurations(hits: List<WebHit>): List<WebHit> = coroutineScope {
+        val gate = Semaphore(6)
+        val unknown = hits.filter { it.durationS == 0 }.take(12).map { it.pageUrl }.toSet()
+        hits.map { h ->
+            if (h.pageUrl !in unknown) return@map async { h }
+            async(Dispatchers.IO) {
+                gate.withPermit {
+                    runCatching { attr(Web.get(h.pageUrl), "data-video-duration")?.toIntOrNull() }.getOrNull()
+                        ?.let { h.copy(durationS = it) } ?: h
+                }
+            }
+        }.awaitAll()
     }
 
     private val articles = listOf("la", "le", "les", "l")
@@ -266,9 +281,22 @@ object WebSites {
 
     private val stopWords = setOf("le", "la", "les", "l", "de", "des", "du", "d", "un", "une", "et", "a", "en", "film")
 
+    /** Années de 1980 à 2009 : époque privilégiée (simple priorité, rien n'est écarté). */
+    private val eraRe = Regex("\\b(198[0-9]|199[0-9]|200[0-9])\\b")
+
+    /** Rang selon la durée : film, moyen métrage, inconnue, extrait de quelques minutes. */
+    private fun lengthRank(h: WebHit) = when {
+        h.durationS >= 45 * 60 -> 0
+        h.durationS >= 20 * 60 -> 1
+        h.durationS == 0 -> 2
+        else -> 3
+    }
+
     /**
-     * Trie par pertinence : nombre de mots de la recherche présents dans le titre (accents ignorés),
-     * puis vidéos longues (films plutôt qu'extraits), puis pages en français. Les résultats sans aucun mot commun sont retirés s'il en reste d'autres.
+     * Trie en cherchant avant tout un film : d'abord la durée (45 min et plus en tête, extraits courts
+     * en fin de liste mais conservés), puis le nombre de mots de la recherche présents dans le titre
+     * (accents ignorés), puis les films des années 80 à 2000, puis les pages en français.
+     * Les résultats sans aucun mot commun sont retirés s'il en reste d'autres.
      */
     fun rank(query: String, hits: List<WebHit>): List<WebHit> {
         val words = Web.normalize(query).split(' ').filter { it.isNotEmpty() }
@@ -280,8 +308,9 @@ object WebSites {
         }
         val kept = if (scored.any { it.second > 0 }) scored.filter { it.second > 0 } else scored
         return kept.sortedWith(
-            compareByDescending<Pair<WebHit, Int>> { it.second }
-                .thenByDescending { it.first.durationS >= 20 * 60 }
+            compareBy<Pair<WebHit, Int>> { lengthRank(it.first) }
+                .thenByDescending { it.second }
+                .thenByDescending { eraRe.containsMatchIn(it.first.title + " " + it.first.pageUrl) }
                 .thenByDescending { it.first.lang == "fr" }
         ).map { it.first }
     }
