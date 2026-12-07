@@ -80,6 +80,25 @@ internal object Web {
         }
     }
 
+    /**
+     * Années de sortie des films portant exactement ce titre, d'après Wikidata (gratuit, sans clé) :
+     * « la chevre » -> [1981]. Sert à deviner les adresses du type « la-chevre-1981-2 ».
+     */
+    fun filmYears(title: String): List<Int> {
+        val key = normalize(title)
+        val json = get("https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${q(title)}" +
+            "&language=fr&uselang=fr&type=item&limit=15&format=json")
+        val arr = org.json.JSONObject(json).optJSONArray("search") ?: return emptyList()
+        val years = LinkedHashSet<Int>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val desc = o.optString("description")
+            if (normalize(o.optString("label")) != key || !Regex("film|série|serie", RegexOption.IGNORE_CASE).containsMatchIn(desc)) continue
+            Regex("\\b(19[0-9]{2}|20[0-9]{2})\\b").findAll(desc).forEach { years += it.value.toInt() }
+        }
+        return years.take(4)
+    }
+
     /** Décode les entités HTML (&amp; &#039;…) et réduit les espaces. */
     fun text(html: String): String =
         Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim()
@@ -134,7 +153,7 @@ object TokyVideo : VideoSite {
      */
     override suspend fun search(query: String): List<WebHit> = coroutineScope {
         val jobs = listOf(
-            async { runCatching { guess(query) } },
+            async(Dispatchers.IO) { runCatching { guess(query) } },
             async(Dispatchers.IO) { runCatching { siteSearch(query) } },
             async(Dispatchers.IO) { runCatching { ddg("site:tokyvideo.com $query") } },
             async(Dispatchers.IO) { runCatching { ddg("tokyvideo $query") } }
@@ -163,10 +182,14 @@ object TokyVideo : VideoSite {
         val words = Web.normalize(query).split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty() || words.size > 10) return@coroutineScope emptyList()
         val base = words.joinToString("-")
+        // Année du film (si la recherche n'en contient pas déjà une) : « la-chevre-1981-2 ».
+        val years = if (words.any { Regex("(19|20)[0-9]{2}").matches(it) }) emptyList()
+            else runCatching { Web.filmYears(query) }.getOrDefault(emptyList())
         val slugs = LinkedHashSet<String>()
         slugs += base
         (2..8).forEach { slugs += "$base-$it" }
         listOf("vf", "film", "film-complet", "vostfr").forEach { slugs += "$base-$it" }
+        years.forEach { y -> slugs += "$base-$y"; (2..6).forEach { slugs += "$base-$y-$it" } }
         if (words.first() !in articles) articles.forEach { a ->
             slugs += "$a-$base"; slugs += "$a-$base-2"; slugs += "$a-$base-vf"
         }
