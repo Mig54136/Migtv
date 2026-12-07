@@ -43,11 +43,14 @@ internal object Web {
 
     fun q(s: String): String = URLEncoder.encode(s, "UTF-8")
 
-    fun get(url: String, form: String? = null): String {
+    /** Identité demandée par Wikimedia aux applications (une identité de navigateur y est refusée : HTTP 429). */
+    const val APP_UA = "MigTV/0.6 (Android; usage personnel)"
+
+    fun get(url: String, form: String? = null, ua: String = UA): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 15_000
-            setRequestProperty("User-Agent", UA)
+            setRequestProperty("User-Agent", ua)
             setRequestProperty("Accept-Language", "fr-FR,fr;q=0.9")
             if (form != null) {
                 requestMethod = "POST"
@@ -80,23 +83,57 @@ internal object Web {
         }
     }
 
+    /** Ce que Wikidata sait des films portant un titre : années de sortie et noms (acteurs principaux, réalisateur). */
+    class FilmInfo(val years: List<Int>, val people: List<String>)
+
+    private fun json(url: String) = org.json.JSONObject(get(url, ua = APP_UA))
+    private const val WIKIDATA = "https://www.wikidata.org/w/api.php?format=json&action="
+
+    /** Identifiants Wikidata (Q…) d'une propriété : P161 distribution, P57 réalisation. */
+    private fun claimIds(claims: org.json.JSONObject?, prop: String, max: Int): List<String> {
+        val arr = claims?.optJSONArray(prop) ?: return emptyList()
+        return (0 until arr.length()).mapNotNull {
+            arr.optJSONObject(it)?.optJSONObject("mainsnak")?.optJSONObject("datavalue")
+                ?.optJSONObject("value")?.optString("id")?.takeIf(String::isNotEmpty)
+        }.take(max)
+    }
+
     /**
-     * Années de sortie des films portant exactement ce titre, d'après Wikidata (gratuit, sans clé) :
-     * « la chevre » -> [1981]. Sert à deviner les adresses du type « la-chevre-1981-2 ».
+     * Films portant exactement ce titre, d'après Wikidata (gratuit, sans clé ; 3 requêtes) :
+     * « la chevre » -> 1981 ; « peur sur la ville » -> 1975, Jean-Paul Belmondo, Henri Verneuil…
+     * Sert à deviner les adresses du type « la-chevre-1981-2 » ou « peur-sur-la-ville-jean-paul-belmondo ».
      */
-    fun filmYears(title: String): List<Int> {
+    fun filmInfo(title: String): FilmInfo {
         val key = normalize(title)
-        val json = get("https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${q(title)}" +
-            "&language=fr&uselang=fr&type=item&limit=15&format=json")
-        val arr = org.json.JSONObject(json).optJSONArray("search") ?: return emptyList()
+        val arr = json("${WIKIDATA}wbsearchentities&search=${q(title)}&language=fr&uselang=fr&type=item&limit=15")
+            .optJSONArray("search") ?: return FilmInfo(emptyList(), emptyList())
         val years = LinkedHashSet<Int>()
+        val films = ArrayList<String>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val desc = o.optString("description")
             if (normalize(o.optString("label")) != key || !Regex("film|série|serie", RegexOption.IGNORE_CASE).containsMatchIn(desc)) continue
             Regex("\\b(19[0-9]{2}|20[0-9]{2})\\b").findAll(desc).forEach { years += it.value.toInt() }
+            films += o.optString("id")
         }
-        return years.take(4)
+        if (films.isEmpty()) return FilmInfo(emptyList(), emptyList())
+        val ids = films.take(3)
+        val entities = json("${WIKIDATA}wbgetentities&props=claims&ids=${ids.joinToString("|")}").optJSONObject("entities")
+        val personIds = LinkedHashSet<String>()
+        ids.forEach { id ->
+            val claims = entities?.optJSONObject(id)?.optJSONObject("claims")
+            personIds += claimIds(claims, "P161", 3)
+            personIds += claimIds(claims, "P57", 1)
+        }
+        val people = if (personIds.isEmpty()) emptyList() else {
+            val labels = json("${WIKIDATA}wbgetentities&props=labels&languages=fr|en&ids=${personIds.take(12).joinToString("|")}")
+                .optJSONObject("entities")
+            personIds.take(12).mapNotNull { id ->
+                val l = labels?.optJSONObject(id)?.optJSONObject("labels")
+                (l?.optJSONObject("fr") ?: l?.optJSONObject("en"))?.optString("value")?.takeIf(String::isNotEmpty)
+            }
+        }
+        return FilmInfo(years.take(4), people)
     }
 
     /** Décode les entités HTML (&amp; &#039;…) et réduit les espaces. */
@@ -197,14 +234,26 @@ object TokyVideo : VideoSite {
         val words = Web.normalize(query).split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty() || words.size > 10) return@coroutineScope emptyList()
         val base = words.joinToString("-")
-        // Année du film (si la recherche n'en contient pas déjà une) : « la-chevre-1981-2 ».
-        val years = if (words.any { Regex("(19|20)[0-9]{2}").matches(it) }) emptyList()
-            else runCatching { Web.filmYears(query) }.getOrDefault(emptyList())
+        // Ce que Wikidata sait du film (années, acteurs principaux, réalisateur), cherché sans l'année
+        // éventuellement tapée : « la-chevre-1981-2 », « peur-sur-la-ville-jean-paul-belmondo ».
+        val yearRe = Regex("(19|20)[0-9]{2}")
+        // Titre tel que tapé (Wikidata compare avec apostrophes et accents), apostrophe des claviers
+        // de téléphone (’) remplacée par l'apostrophe droite, année retirée.
+        val title = query.replace('’', '\'').replace('‘', '\'')
+            .replace(Regex("\\b(19|20)[0-9]{2}\\b"), " ").replace(Regex("\\s+"), " ").trim()
+        val info = if (Web.normalize(title).isEmpty()) null
+            else runCatching { Web.filmInfo(title) }.getOrNull()
+        val years = if (words.any { yearRe.matches(it) }) emptyList() else info?.years.orEmpty()
+        val people = info?.people.orEmpty().map { Web.normalize(it).replace(' ', '-') }.filter { it.isNotEmpty() }
         val slugs = LinkedHashSet<String>()
         slugs += base
         (2..8).forEach { slugs += "$base-$it" }
         listOf("vf", "film", "film-complet", "vostfr").forEach { slugs += "$base-$it" }
-        years.forEach { y -> slugs += "$base-$y"; (2..6).forEach { slugs += "$base-$y-$it" } }
+        years.forEach { y -> slugs += "$base-$y"; (2..8).forEach { slugs += "$base-$y-$it" } }
+        people.forEach { p ->
+            slugs += "$base-$p"
+            p.substringAfterLast('-').takeIf { it != p && it.length > 2 }?.let { slugs += "$base-$it" } // nom seul
+        }
         if (words.first() !in articles) articles.forEach { a ->
             slugs += "$a-$base"; slugs += "$a-$base-2"; slugs += "$a-$base-vf"
         }
