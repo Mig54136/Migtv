@@ -65,7 +65,7 @@ class WebViewModel(app: Application) : AndroidViewModel(app) {
                 DebugLog.log("web", "recherche : ${hits.size} résultats en ${System.currentTimeMillis() - t0} ms")
                 cache[q.lowercase()] = hits
                 results = hits
-                if (hits.isEmpty()) error = "Aucun résultat. Essayez d'autres mots, ou « Chercher sur Google » puis partagez la page vers MigTV."
+                if (hits.isEmpty()) error = "Aucun résultat. Essayez d'autres mots ou le bouton « Google »."
             } catch (e: IOException) {
                 error = "Recherche impossible : ${e.message ?: "erreur réseau"}"
             } finally {

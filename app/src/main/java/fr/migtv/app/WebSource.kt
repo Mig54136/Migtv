@@ -4,7 +4,10 @@ import android.net.Uri
 import android.text.Html
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -61,6 +64,22 @@ internal object Web {
         }
     }
 
+    /** Vrai si l'adresse répond 200 (requête HEAD : rien n'est téléchargé, pas de redirection suivie). */
+    fun exists(url: String): Boolean {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            requestMethod = "HEAD"
+            instanceFollowRedirects = false
+            setRequestProperty("User-Agent", UA)
+        }
+        try {
+            return conn.responseCode == 200
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     /** Décode les entités HTML (&amp; &#039;…) et réduit les espaces. */
     fun text(html: String): String =
         Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim()
@@ -109,11 +128,13 @@ object TokyVideo : VideoSite {
     }
 
     /**
-     * Trois recherches en parallèle (le moteur du site est médiocre, les moteurs externes
-     * ignorent parfois les mots) ; une source en échec n'empêche pas les autres.
+     * Recherches en parallèle ; une source en échec n'empêche pas les autres. La plus fiable est
+     * l'adresse devinée : le moteur du site ignore beaucoup de vidéos et DuckDuckGo bloque souvent
+     * les requêtes automatiques (page « anomaly »).
      */
     override suspend fun search(query: String): List<WebHit> = coroutineScope {
         val jobs = listOf(
+            async { runCatching { guess(query) } },
             async(Dispatchers.IO) { runCatching { siteSearch(query) } },
             async(Dispatchers.IO) { runCatching { ddg("site:tokyvideo.com $query") } },
             async(Dispatchers.IO) { runCatching { ddg("tokyvideo $query") } }
@@ -128,6 +149,42 @@ object TokyVideo : VideoSite {
             byUrl[h.pageUrl] = if (prev == null) h else if (prev.durationS == 0) prev.copy(durationS = h.durationS) else prev
         }
         byUrl.values.toList()
+    }
+
+    private val articles = listOf("la", "le", "les", "l")
+
+    /**
+     * Tokyvideo nomme ses pages d'après le titre, avec un numéro en cas de doublon :
+     * « La Chèvre » -> /fr/video/la-chevre, la-chevre-2, la-chevre-vf… On sonde ces adresses
+     * (HEAD, 6 à la fois), puis on lit le titre et la durée des pages qui existent.
+     * Sans article en tête, on essaie aussi « la- », « le- »… (« chevre » -> la-chevre).
+     */
+    private suspend fun guess(query: String): List<WebHit> = coroutineScope {
+        val words = Web.normalize(query).split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty() || words.size > 10) return@coroutineScope emptyList()
+        val base = words.joinToString("-")
+        val slugs = LinkedHashSet<String>()
+        slugs += base
+        (2..8).forEach { slugs += "$base-$it" }
+        listOf("vf", "film", "film-complet", "vostfr").forEach { slugs += "$base-$it" }
+        if (words.first() !in articles) articles.forEach { a ->
+            slugs += "$a-$base"; slugs += "$a-$base-2"; slugs += "$a-$base-vf"
+        }
+        val gate = Semaphore(6)
+        val found = slugs.map { slug ->
+            async(Dispatchers.IO) {
+                val url = "https://www.tokyvideo.com/fr/video/$slug"
+                gate.withPermit { runCatching { if (Web.exists(url)) url else null }.getOrNull() }
+            }
+        }.awaitAll().filterNotNull()
+        found.map { url ->
+            async(Dispatchers.IO) {
+                runCatching {
+                    val html = Web.get(url)
+                    hit(url, attr(html, "data-title")?.let(Web::text).orEmpty(), attr(html, "data-video-duration")?.toIntOrNull() ?: 0)
+                }.getOrNull() ?: hit(url, "")
+            }
+        }.awaitAll().filterNotNull()
     }
 
     private fun ddg(query: String): List<WebHit> =
@@ -188,7 +245,7 @@ object WebSites {
 
     /**
      * Trie par pertinence : nombre de mots de la recherche présents dans le titre (accents ignorés),
-     * puis pages en français. Les résultats sans aucun mot commun sont retirés s'il en reste d'autres.
+     * puis vidéos longues (films plutôt qu'extraits), puis pages en français. Les résultats sans aucun mot commun sont retirés s'il en reste d'autres.
      */
     fun rank(query: String, hits: List<WebHit>): List<WebHit> {
         val words = Web.normalize(query).split(' ').filter { it.isNotEmpty() }
@@ -200,7 +257,9 @@ object WebSites {
         }
         val kept = if (scored.any { it.second > 0 }) scored.filter { it.second > 0 } else scored
         return kept.sortedWith(
-            compareByDescending<Pair<WebHit, Int>> { it.second }.thenByDescending { it.first.lang == "fr" }
+            compareByDescending<Pair<WebHit, Int>> { it.second }
+                .thenByDescending { it.first.durationS >= 20 * 60 }
+                .thenByDescending { it.first.lang == "fr" }
         ).map { it.first }
     }
 }

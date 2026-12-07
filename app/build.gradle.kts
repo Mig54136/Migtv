@@ -10,8 +10,8 @@ android {
         applicationId = "fr.migtv.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.6.0"
+        versionCode = 8
+        versionName = "0.6.1"
     }
     // Clé de debug fixe, versionnée : la CI et les builds locaux signent pareil, ce qui permet
     // de mettre à jour l'application sans la désinstaller (et sans perdre les profils).
