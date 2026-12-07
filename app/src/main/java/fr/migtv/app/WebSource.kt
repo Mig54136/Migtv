@@ -325,7 +325,21 @@ object TokyVideo : VideoSite {
 
 /** Sites pris en charge ; le premier est la source de recherche par défaut. */
 object WebSites {
-    val all: List<VideoSite> = listOf(TokyVideo)
+    val all: List<VideoSite> = listOf(TokyVideo, OkRu)
+
+    /**
+     * Recherche sur tous les sites en parallèle ; un site en échec (lent, bloqué) n'empêche pas
+     * les autres. Erreur seulement si aucun n'a répondu.
+     */
+    suspend fun searchAll(query: String): List<WebHit> = coroutineScope {
+        val results = all.map { site -> async { site to runCatching { site.search(query) } } }.awaitAll()
+        results.forEach { (site, r) ->
+            r.exceptionOrNull()?.let { DebugLog.log("web", "${site.name} : recherche en échec (${it.message})") }
+                ?: DebugLog.log("web", "${site.name} : ${r.getOrNull()?.size} résultats")
+        }
+        if (results.all { it.second.isFailure }) throw results.first().second.exceptionOrNull()!!
+        results.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { it.pageUrl }
+    }
     fun forUrl(url: String): VideoSite? = all.firstOrNull { it.handles(url) }
 
     private val stopWords = setOf("le", "la", "les", "l", "de", "des", "du", "d", "un", "une", "et", "a", "en", "film")
@@ -344,7 +358,8 @@ object WebSites {
     /**
      * Trie en cherchant avant tout un film : d'abord la durée (45 min et plus en tête, extraits courts
      * en fin de liste mais conservés), puis le nombre de mots de la recherche présents dans le titre
-     * (accents ignorés), puis les films des années 80 à 2000, puis les pages en français.
+     * (accents ignorés), puis les versions russes (titre en cyrillique) après les autres, puis les films
+     * des années 80 à 2000, puis les pages en français.
      * Les résultats sans aucun mot commun sont retirés s'il en reste d'autres.
      */
     fun rank(query: String, hits: List<WebHit>): List<WebHit> {
@@ -359,6 +374,7 @@ object WebSites {
         return kept.sortedWith(
             compareBy<Pair<WebHit, Int>> { lengthRank(it.first) }
                 .thenByDescending { it.second }
+                .thenBy { it.first.lang == "ru" } // titre en cyrillique : souvent doublé en russe
                 .thenByDescending { eraRe.containsMatchIn(it.first.title + " " + it.first.pageUrl) }
                 .thenByDescending { it.first.lang == "fr" }
         ).map { it.first }

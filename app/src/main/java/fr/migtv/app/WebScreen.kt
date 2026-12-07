@@ -84,7 +84,7 @@ fun WebScreen(vm: WebViewModel, onPlay: (Entry) -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "Astuce : depuis Chrome, « Partager » une page Tokyvideo vers MigTV la lit directement.",
+            "Sites : Tokyvideo et OK.ru (plus lent). Astuce : « Partager » une page Tokyvideo, OK.ru ou Yandex Vidéo depuis Chrome vers MigTV la lit directement.",
             color = Mig.colors.soft, fontSize = 12.sp
         )
         Spacer(Modifier.height(8.dp))
@@ -126,6 +126,7 @@ fun WebScreen(vm: WebViewModel, onPlay: (Entry) -> Unit) {
                         Text(h.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
                             listOfNotNull(
+                                WebSites.forUrl(h.pageUrl)?.name,
                                 h.lang.uppercase().ifEmpty { null },
                                 if (h.durationS > 0) clockText(h.durationS * 1000L) else null,
                                 if (vm.resolving == h.pageUrl) "ouverture…" else null
@@ -180,7 +181,7 @@ private fun GoogleSearch(query: String, onClose: () -> Unit, onVideo: (String) -
                                 (url.getQueryParameter("q") ?: url.getQueryParameter("url"))?.let { url = Uri.parse(it) }
                             }
                             val target = url.toString()
-                            if (TokyVideo.handles(target)) {
+                            if (WebSites.forUrl(target) != null) {
                                 pick(target)
                                 return true
                             }

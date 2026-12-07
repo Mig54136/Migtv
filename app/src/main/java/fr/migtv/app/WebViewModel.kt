@@ -61,7 +61,7 @@ class WebViewModel(app: Application) : AndroidViewModel(app) {
             results = emptyList()
             try {
                 val t0 = System.currentTimeMillis()
-                val hits = WebSites.rank(q, WebSites.all.first().search(q))
+                val hits = WebSites.rank(q, WebSites.searchAll(q))
                 DebugLog.log("web", "recherche : ${hits.size} résultats en ${System.currentTimeMillis() - t0} ms")
                 cache[q.lowercase()] = hits
                 results = hits
