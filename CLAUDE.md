@@ -30,6 +30,8 @@ MigTV : client IPTV Android natif (Kotlin / Jetpack Compose) avec lecteur Media3
 
 ## À reprendre plus tard
 
+État au 2026-12-07 : `main` en 0.6.3 (commits `c343547` « Récemment regardé » et `b31107d` OK.ru, plus ce point d'étape, NON poussés : l'utilisateur a demandé de commiter sans pousser). Rien de la 0.6.1 à la 0.6.3 n'a encore été testé sur téléphone ; à vérifier en priorité : cast des vidéos OK.ru (lien lié à l'IP), Google intégré (consentement), recherche « la chèvre », « peur sur la ville », « nuit d'ivresse ». Branche `interface-riche` (0.7.0, logos/affiches/EPG) poussée, non fusionnée, à remettre à jour avec `main` et à passer en `versionCode` 11 ou plus avant fusion. Pistes : prise en charge de VK Vidéo et Mail.ru (majoritaires dans Yandex Vidéo).
+
 État au 2026-12-03 : version 0.5.0 (commit `ac18ced`) validée par l'utilisateur sur Chromecast 1re génération (conversion audio AAC, sauts, barre de lecture). Pistes notées, non commencées :
 
 - Fonctionnalités : favoris par profil ; guide des programmes (EPG, via `xmltv.php` ou `get_short_epg`) ; séries : vérifier que la playlist M3U contient les épisodes, sinon passer par `get_series_info` ; reprise de lecture des films.
