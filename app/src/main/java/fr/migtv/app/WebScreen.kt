@@ -104,7 +104,7 @@ fun WebScreen(vm: WebViewModel, onPlay: (Entry) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {
-                    showingHistory -> if (list.isEmpty()) "Aucune vidéo ouverte pour l'instant" else "Récemment ouvertes"
+                    showingHistory -> if (list.isEmpty()) "Aucune vidéo regardée pour l'instant" else "Récemment regardées"
                     vm.searching -> "« ${vm.searched} »"
                     else -> "${list.size} résultat${if (list.size > 1) "s" else ""} pour « ${vm.searched} »"
                 },

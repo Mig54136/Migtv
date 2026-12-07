@@ -216,7 +216,7 @@ private fun MigApp(sharedLink: MutableState<String?>, vm: PlayerViewModel = view
                     } else if (cat.active == null) {
                         ProfilesScreen(cat)
                     } else {
-                        CatalogScreen(cat, onPlay = { vm.play(it) })
+                        CatalogScreen(cat, onPlay = { cat.watched(it); vm.play(it) })
                     }
                 }
             }

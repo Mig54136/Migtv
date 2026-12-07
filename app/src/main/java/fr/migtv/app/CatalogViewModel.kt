@@ -1,6 +1,7 @@
 package fr.migtv.app
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -38,6 +41,40 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var catalog by mutableStateOf(Catalog.EMPTY)
         private set
+    /** 15 dernières entrées regardées du profil ouvert, la plus récente en tête. */
+    var recent by mutableStateOf<List<Entry>>(emptyList())
+        private set
+
+    // Historique par profil : nom + empreinte de l'URL (elle contient les identifiants, jamais stockée en clair),
+    // retrouvés dans la playlist à l'ouverture du profil.
+    private val recentPrefs = app.getSharedPreferences("recent", Context.MODE_PRIVATE)
+
+    private fun loadRecent() {
+        val p = active ?: return
+        val c = catalog
+        val keys = runCatching {
+            val a = JSONArray(recentPrefs.getString(p.id, "[]"))
+            (0 until a.length()).map { a.getJSONObject(it).let { o -> o.getString("n") to o.getInt("h") } }
+        }.getOrDefault(emptyList())
+        if (keys.isEmpty()) { recent = emptyList(); return }
+        viewModelScope.launch {
+            recent = withContext(Dispatchers.Default) {
+                val names = keys.mapTo(HashSet()) { it.first }
+                val found = HashMap<Pair<String, Int>, Entry>()
+                for (e in c.entries) if (e.name in names) found.putIfAbsent(e.name to e.url.hashCode(), e)
+                keys.mapNotNull { found[it] }
+            }
+        }
+    }
+
+    /** Note une lecture dans l'historique du profil ouvert. */
+    fun watched(e: Entry) {
+        val p = active ?: return
+        recent = (listOf(e) + recent.filter { it.url != e.url }).take(15)
+        val arr = JSONArray()
+        recent.forEach { arr.put(JSONObject().put("n", it.name).put("h", it.url.hashCode())) }
+        recentPrefs.edit().putString(p.id, arr.toString()).apply()
+    }
 
     init {
         viewModelScope.launch {
@@ -55,6 +92,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     catalog = withContext(Dispatchers.IO) { Catalog(Xtream.parseM3u(cacheFile(last))) }
                     active = last
+                    loadRecent()
                 } catch (e: IOException) {
                     // Cache illisible : l'utilisateur choisira son profil et la playlist sera retéléchargée.
                 }
@@ -86,6 +124,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 catalog = withContext(Dispatchers.IO) { Catalog(Xtream.parseM3u(f)) }
                 active = p
+                loadRecent()
                 store.lastActive = p.id
             } catch (e: IOException) {
                 connect(p)
@@ -118,6 +157,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 store.saveProfiles(profiles)
                 store.lastActive = p.id
                 active = p
+                loadRecent()
                 formProfile = null
             } catch (e: XtreamException) {
                 error = e.message
@@ -137,6 +177,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     /** Retour au choix des profils (sans rien supprimer). */
     fun switchProfile() {
         active = null
+        recent = emptyList()
         catalog = Catalog.EMPTY
         error = null
         store.lastActive = null
@@ -144,6 +185,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     fun delete(p: Profile) {
         cacheFile(p).delete()
+        recentPrefs.edit().remove(p.id).apply()
         profiles = profiles.filter { it.id != p.id }
         store.saveProfiles(profiles)
         if (profiles.isEmpty()) startEdit(null)
