@@ -39,6 +39,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Sur un téléviseur, « Ouvrir » après installation arrive ici : on passe à l'interface TV.
+        if (isTelevision(this)) {
+            startActivity(Intent(this, TvActivity::class.java))
+            finish()
+            return
+        }
         DebugLog.init(applicationContext)
         if (savedInstanceState == null) readShare(intent)
         setContent { MigApp(sharedLink) }

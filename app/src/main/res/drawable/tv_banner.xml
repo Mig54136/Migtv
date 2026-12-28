@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bannière de l'accueil Android TV (320 x 180) : « MigTV » en tubes néon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#0B0816" android:pathData="M0,0h320v180h-320z" />
+    <path android:strokeColor="#FF2E9A" android:strokeWidth="9"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M42,122V58L68,94L94,58V122 M116,82V122 M116,60V61 M172,92A17,17 0 1,0 172,112 M172,80V126A17,17 0 0,1 142,136" />
+    <path android:strokeColor="#22E4FF" android:strokeWidth="9"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M190,58H232 M211,58V122 M240,58L260,122L280,58" />
+</vector>

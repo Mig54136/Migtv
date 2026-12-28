@@ -51,11 +51,11 @@ import java.util.Locale
 // les films et séries. Plus de données (une image par entrée visible, une requête EPG par chaîne).
 
 private val hourFormat = SimpleDateFormat("HH:mm", Locale.FRANCE)
-private fun hour(ms: Long) = hourFormat.format(Date(ms))
+internal fun hour(ms: Long) = hourFormat.format(Date(ms))
 
 /** Heure courante, rafraîchie chaque minute (avancement des émissions). */
 @Composable
-private fun nowMinute(): Long = produceState(System.currentTimeMillis()) {
+internal fun nowMinute(): Long = produceState(System.currentTimeMillis()) {
     while (true) {
         delay(60_000 - System.currentTimeMillis() % 60_000)
         value = System.currentTimeMillis()
@@ -64,7 +64,7 @@ private fun nowMinute(): Long = produceState(System.currentTimeMillis()) {
 
 /** Image distante ; tant qu'elle n'est pas affichée (absente, en chargement, en erreur), le texte de repli. */
 @Composable
-private fun RemoteImage(url: String?, fallback: String, crop: Boolean, modifier: Modifier) {
+internal fun RemoteImage(url: String?, fallback: String, crop: Boolean, modifier: Modifier) {
     var loaded by remember(url) { mutableStateOf(false) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!loaded) {
@@ -85,7 +85,7 @@ private fun RemoteImage(url: String?, fallback: String, crop: Boolean, modifier:
 }
 
 /** Initiales d'une chaîne sans logo : « France 2 HD » -> « F2 ». */
-private fun initials(name: String): String =
+internal fun initials(name: String): String =
     name.split(' ', '-', '|', ':').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
 
 @Composable
@@ -151,7 +151,7 @@ fun RichChannelList(entries: List<Entry>, epg: EpgCache, onPlay: (Entry) -> Unit
 
 /** Avancement de l'émission en cours. */
 @Composable
-private fun ProgressLine(fraction: Float) {
+internal fun ProgressLine(fraction: Float) {
     Box(Modifier.padding(vertical = 3.dp).fillMaxWidth().height(3.dp).background(Mig.colors.soft.copy(alpha = 0.3f))) {
         Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(Mig.colors.accent))
     }
