@@ -1,6 +1,7 @@
 package fr.migtv.app
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -41,9 +44,46 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     /** Guide des programmes du profil ouvert (affichage riche). */
     val epg = EpgCache(viewModelScope)
 
+    /** 15 dernières entrées regardées du profil ouvert, la plus récente en tête. */
+    var recent by mutableStateOf<List<Entry>>(emptyList())
+        private set
+
+    // Historique par profil : nom + empreinte de l'URL (elle contient les identifiants, jamais stockée en clair),
+    // retrouvés dans la playlist à l'ouverture du profil.
+    private val recentPrefs = app.getSharedPreferences("recent", Context.MODE_PRIVATE)
+
+    private fun loadRecent() {
+        val p = active ?: return
+        val c = catalog
+        val keys = runCatching {
+            val a = JSONArray(recentPrefs.getString(p.id, "[]"))
+            (0 until a.length()).map { a.getJSONObject(it).let { o -> o.getString("n") to o.getInt("h") } }
+        }.getOrDefault(emptyList())
+        if (keys.isEmpty()) { recent = emptyList(); return }
+        viewModelScope.launch {
+            recent = withContext(Dispatchers.Default) {
+                val names = keys.mapTo(HashSet()) { it.first }
+                val found = HashMap<Pair<String, Int>, Entry>()
+                for (e in c.entries) if (e.name in names) found.putIfAbsent(e.name to e.url.hashCode(), e)
+                keys.mapNotNull { found[it] }
+            }
+        }
+    }
+
+    /** Note une lecture dans l'historique du profil ouvert. */
+    fun watched(e: Entry) {
+        val p = active ?: return
+        recent = (listOf(e) + recent.filter { it.url != e.url }).take(15)
+        val arr = JSONArray()
+        recent.forEach { arr.put(JSONObject().put("n", it.name).put("h", it.url.hashCode())) }
+        recentPrefs.edit().putString(p.id, arr.toString()).apply()
+    }
+
+    /** Change de profil ouvert : guide des programmes et historique suivent. */
     private fun activate(p: Profile?) {
         epg.reset(p) // identifiants éventuellement modifiés : guide rechargé
         active = p
+        if (p == null) recent = emptyList() else loadRecent()
     }
 
     init {
@@ -151,6 +191,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     fun delete(p: Profile) {
         cacheFile(p).delete()
+        recentPrefs.edit().remove(p.id).apply()
         profiles = profiles.filter { it.id != p.id }
         store.saveProfiles(profiles)
         if (profiles.isEmpty()) startEdit(null)

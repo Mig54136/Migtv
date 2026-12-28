@@ -175,12 +175,13 @@ fun CatalogScreen(vm: CatalogViewModel, rich: Boolean, onPlay: (Entry) -> Unit) 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var group by rememberSaveable(tab) { mutableStateOf<String?>(null) }
-    val kind = Kind.entries[tab]
+    // Onglets : Chaînes, Films, Séries, puis Récents (historique, sans catégories).
+    val kind = Kind.entries.getOrNull(tab)
     val noRipple = remember { MutableInteractionSource() }
 
     // Types et catégories sont pré-calculés au chargement de la playlist.
-    val all = vm.catalog.byKind[kind].orEmpty()
-    val groups = vm.catalog.groups[kind].orEmpty()
+    val all = if (kind == null) vm.recent else vm.catalog.byKind[kind].orEmpty()
+    val groups = if (kind == null) emptyList() else vm.catalog.groups[kind].orEmpty()
 
     // Filtrage hors du thread principal, avec une courte attente pendant la frappe :
     // un changement de clé annule le calcul précédent.
@@ -216,19 +217,25 @@ fun CatalogScreen(vm: CatalogViewModel, rich: Boolean, onPlay: (Entry) -> Unit) 
             Text(it, color = Mig.colors.error)
             Spacer(Modifier.height(8.dp))
         }
-        MigTabs(Kind.entries.map { it.label }, tab) { tab = it }
+        MigTabs(Kind.entries.map { it.label } + "Récents", tab) { tab = it }
         Spacer(Modifier.height(8.dp))
         MigField(
             value = query, onValueChange = { query = it },
             label = "Rechercher", modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { MigChip("Tout", group == null, { group = null }) }
-            items(groups) { g -> MigChip(g, group == g, { group = g }) }
+        if (kind != null) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item { MigChip("Tout", group == null, { group = null }) }
+                items(groups) { g -> MigChip(g, group == g, { group = g }) }
+            }
+            Spacer(Modifier.height(8.dp))
+        } else if (vm.recent.isEmpty()) {
+            Text("Rien de regardé pour l'instant sur ce profil.", color = Mig.colors.soft, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
         }
-        Spacer(Modifier.height(8.dp))
-        if (rich) {
+        // « Récents » mélange chaînes et films : liste simple, même en affichage riche.
+        if (rich && kind != null) {
             if (kind == Kind.LIVE) RichChannelList(shown, vm.epg, onPlay, Modifier.weight(1f).fillMaxWidth())
             else PosterGrid(shown, onPlay, Modifier.weight(1f).fillMaxWidth())
         } else LazyColumn(Modifier.weight(1f).fillMaxWidth().listBox()) {

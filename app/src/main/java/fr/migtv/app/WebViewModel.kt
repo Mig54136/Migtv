@@ -29,7 +29,7 @@ class WebViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    /** Dernières vidéos ouvertes, la plus récente en tête. */
+    /** 15 dernières vidéos regardées, la plus récente en tête. */
     var history by mutableStateOf(loadHistory())
         private set
 
@@ -61,11 +61,11 @@ class WebViewModel(app: Application) : AndroidViewModel(app) {
             results = emptyList()
             try {
                 val t0 = System.currentTimeMillis()
-                val hits = WebSites.rank(q, WebSites.all.first().search(q))
+                val hits = WebSites.rank(q, WebSites.searchAll(q))
                 DebugLog.log("web", "recherche : ${hits.size} résultats en ${System.currentTimeMillis() - t0} ms")
                 cache[q.lowercase()] = hits
                 results = hits
-                if (hits.isEmpty()) error = "Aucun résultat. Essayez d'autres mots, ou « Chercher sur Google » puis partagez la page vers MigTV."
+                if (hits.isEmpty()) error = "Aucun résultat. Essayez d'autres mots ou le bouton « Google »."
             } catch (e: IOException) {
                 error = "Recherche impossible : ${e.message ?: "erreur réseau"}"
             } finally {
@@ -121,7 +121,7 @@ class WebViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun remember(v: WebVideo) {
         val lang = Regex("/([a-z]{2})/video/").find(v.pageUrl)?.groupValues?.get(1).orEmpty()
-        history = (listOf(WebHit(v.title, v.pageUrl, lang, v.durationS)) + history.filter { it.pageUrl != v.pageUrl }).take(40)
+        history = (listOf(WebHit(v.title, v.pageUrl, lang, v.durationS)) + history.filter { it.pageUrl != v.pageUrl }).take(15)
         saveHistory()
     }
 
@@ -136,5 +136,5 @@ class WebViewModel(app: Application) : AndroidViewModel(app) {
         (0 until arr.length()).map { i ->
             arr.getJSONObject(i).let { WebHit(it.getString("t"), it.getString("u"), it.optString("l"), it.optInt("d")) }
         }
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList()).take(15)
 }
