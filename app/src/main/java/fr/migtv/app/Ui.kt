@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -198,7 +199,7 @@ fun MigSeekBar(
 
 /** Dialogue de choix du thème. */
 @Composable
-fun ThemePicker(current: Skin, onPick: (Skin) -> Unit, rich: Boolean, onRich: (Boolean) -> Unit, onDismiss: () -> Unit) {
+fun ThemePicker(current: Skin, onPick: (Skin) -> Unit, rich: Boolean, onRich: (Boolean) -> Unit, onTv: () -> Unit, onDismiss: () -> Unit) {
     MigDialog("Thème", onDismiss) {
         Skin.entries.forEach { s ->
             MigCheck(s == current, s.label, { onPick(s) }, Modifier.padding(vertical = 8.dp))
@@ -211,6 +212,10 @@ fun ThemePicker(current: Skin, onPick: (Skin) -> Unit, rich: Boolean, onRich: (B
             "L'affichage riche télécharge les images et le programme des chaînes visibles : plus de données et de batterie.",
             color = Mig.colors.soft, fontSize = 12.sp
         )
-        MigButton("Fermer", onClick = onDismiss, modifier = Modifier.padding(top = 10.dp))
+        Row(Modifier.padding(top = 10.dp)) {
+            MigButton("Fermer", onClick = onDismiss)
+            Spacer(Modifier.width(8.dp))
+            MigButton("Interface TV", onClick = onTv)
+        }
     }
 }

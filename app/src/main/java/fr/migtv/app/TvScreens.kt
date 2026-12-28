@@ -1,5 +1,6 @@
 package fr.migtv.app
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -344,6 +345,7 @@ private fun TvSettings(vm: CatalogViewModel, skin: Skin, onSkin: (Skin) -> Unit)
         Text("Thème", fontSize = 16.sp, color = Mig.colors.soft)
         Skin.entries.forEach { s -> TvButton(s.label, { onSkin(s) }, Modifier.fillMaxWidth(), selected = s == skin) }
         Spacer(Modifier.height(8.dp))
+        TvButton("Interface téléphone (écran tactile ou souris)", { DeviceUi.switchToMobile(context as Activity) }, Modifier.fillMaxWidth())
         Text("MigTV $version", fontSize = 14.sp, color = Mig.colors.soft)
     }
 }

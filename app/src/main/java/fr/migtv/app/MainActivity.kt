@@ -39,8 +39,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Sur un téléviseur, « Ouvrir » après installation arrive ici : on passe à l'interface TV.
-        if (isTelevision(this)) {
+        // Téléviseur détecté (« Ouvrir » après installation arrive ici) ou interface TV choisie à la main.
+        if (DeviceUi.wantsTv(this, intent)) {
             startActivity(Intent(this, TvActivity::class.java))
             finish()
             return
@@ -160,6 +160,7 @@ private fun MigApp(sharedLink: MutableState<String?>, vm: PlayerViewModel = view
                 onPick = { skin = it; uiPrefs.edit().putString("skin", it.name).apply() },
                 rich = rich,
                 onRich = { rich = it; uiPrefs.edit().putBoolean("rich", it).apply() },
+                onTv = { DeviceUi.switchToTv(activity) },
                 onDismiss = { choosingSkin = false }
             )
         }

@@ -1,7 +1,10 @@
 package fr.migtv.app
 
+import android.app.Activity
 import android.app.UiModeManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -24,7 +27,39 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 
 fun isTelevision(context: Context): Boolean =
     (context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType ==
-        Configuration.UI_MODE_TYPE_TELEVISION
+        Configuration.UI_MODE_TYPE_TELEVISION ||
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
+/** Choix de l'interface : détection du téléviseur, sauf choix manuel (préférence `ui`/`tv`). */
+object DeviceUi {
+    private const val FORCE_MOBILE = "mobile"
+    private fun prefs(c: Context) = c.getSharedPreferences("ui", Context.MODE_PRIVATE)
+
+    /** Vrai si l'ouverture de [MainActivity] par [intent] doit mener à l'interface TV. */
+    fun wantsTv(c: Context, intent: Intent?): Boolean = when {
+        intent?.getBooleanExtra(FORCE_MOBILE, false) == true -> false
+        isTelevision(c) -> true
+        intent?.action == Intent.ACTION_SEND -> false // page partagée : lue par l'interface du téléphone
+        else -> prefs(c).getBoolean("tv", false)
+    }
+
+    /** Box Android non reconnue comme téléviseur : ce choix est mémorisé. */
+    fun switchToTv(a: Activity) {
+        prefs(a).edit().putBoolean("tv", true).apply()
+        a.startActivity(Intent(a, TvActivity::class.java))
+        a.finish()
+    }
+
+    /**
+     * Sur un vrai téléviseur, le choix ne vaut que pour cette fois : l'interface du téléphone ne montre
+     * pas le focus, on ne pourrait plus en sortir à la télécommande.
+     */
+    fun switchToMobile(a: Activity) {
+        prefs(a).edit().remove("tv").apply()
+        a.startActivity(Intent(a, MainActivity::class.java).putExtra(FORCE_MOBILE, true))
+        a.finish()
+    }
+}
 
 /**
  * Interface Android TV, distincte de celle du téléphone ([MainActivity]) : mêmes ViewModels, écrans
